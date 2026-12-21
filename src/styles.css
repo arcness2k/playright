@@ -1,0 +1,287 @@
+:root,
+:root[data-theme="escuro"] {
+  --bg: #101418;
+  --surface: #171d24;
+  --surface-2: #1f2731;
+  --text: #e8edf2;
+  --muted: #9aa7b4;
+  --chord: #ffd166;
+  --section: #7fd1a8;
+  --accent: #2f9e6e;
+  --border: #2a333f;
+}
+
+:root[data-theme="alto-contraste"] {
+  --bg: #000000;
+  --surface: #000000;
+  --surface-2: #111111;
+  --text: #ffffff;
+  --muted: #e8e8e8;
+  --chord: #ffff00;
+  --section: #00ffff;
+  --accent: #ffff00;
+  --border: #ffffff;
+}
+
+:root[data-theme="claro"] {
+  --bg: #f6f3ec;
+  --surface: #ffffff;
+  --surface-2: #efe9dc;
+  --text: #1d2126;
+  --muted: #5d6670;
+  --chord: #b3001b;
+  --section: #0b6e4f;
+  --accent: #0b6e4f;
+  --border: #d8d0bf;
+}
+
+:root[data-theme="azul-classico"] {
+  --bg: #0000cc;
+  --surface: #0000b3;
+  --surface-2: #000099;
+  --text: #ffffff;
+  --muted: #cfd4ff;
+  --chord: #ffff00;
+  --section: #ffffff;
+  --accent: #ffff00;
+  --border: #3333dd;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family:
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.35rem 0.6rem;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.app {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  height: 100vh;
+}
+
+.app.stage-mode {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+}
+
+.sidebar h1 {
+  margin: 0;
+  font-size: 1.6rem;
+  letter-spacing: 0.02em;
+}
+
+.tagline {
+  margin: 0;
+  color: var(--muted);
+}
+
+.sidebar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.paste-box,
+.edit-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.paste-box textarea,
+.edit-box textarea {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  resize: vertical;
+}
+
+.search {
+  width: 100%;
+}
+
+.library {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  flex: 1;
+}
+
+.library li {
+  display: flex;
+  gap: 0.35rem;
+  align-items: stretch;
+}
+
+.song {
+  flex: 1;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.song.active {
+  border-color: var(--accent);
+  outline: 1px solid var(--accent);
+}
+
+.song-meta {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.song-remove {
+  padding: 0 0.55rem;
+}
+
+.library-empty {
+  color: var(--muted);
+}
+
+.shortcuts {
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.5rem;
+  align-items: center;
+  padding: 0.6rem 1rem;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.toolbar label {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.edit-box {
+  padding: 0.75rem 1rem;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.edit-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.stage {
+  position: relative;
+  flex: 1;
+  overflow: auto;
+  padding: 1rem 1.25rem;
+  background: var(--bg);
+}
+
+.stage:fullscreen {
+  background: var(--bg);
+}
+
+.tone-indicator {
+  position: absolute;
+  top: 0.75rem;
+  right: 1rem;
+  text-align: right;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.95rem;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.sheet {
+  display: grid;
+  gap: 0 2.5rem;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+
+.sheet-line {
+  white-space: pre;
+  min-height: 1em;
+}
+
+.chord {
+  color: var(--chord);
+  font-weight: 700;
+}
+
+.section-line {
+  color: var(--section);
+  font-weight: 700;
+}
+
+.empty-stage {
+  max-width: 34rem;
+  margin: 12vh auto;
+  text-align: center;
+  color: var(--muted);
+}
+
+.empty-stage h2 {
+  color: var(--text);
+}
