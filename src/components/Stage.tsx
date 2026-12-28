@@ -1,0 +1,123 @@
+import type { RefObject } from "react";
+import {
+  describeTone,
+  isChord,
+  isChordLine,
+  isSectionLine,
+  type KeyContext,
+} from "../lib/chords";
+import { EXAMPLE_SONG, type Settings, type Song } from "../lib/songs";
+
+/** Renderiza uma linha destacando acordes e seções. Texto é dado, nunca HTML. */
+function SheetLine({ line }: { line: string }) {
+  if (isSectionLine(line)) {
+    return <div className="sheet-line section-line">{line || " "}</div>;
+  }
+  if (!isChordLine(line)) {
+    return <div className="sheet-line">{line || " "}</div>;
+  }
+  const parts = line.split(/(\s+)/);
+  return (
+    <div className="sheet-line chord-line">
+      {parts.map((part, index) =>
+        isChord(part) ? (
+          <span className="chord" key={index}>
+            {part}
+          </span>
+        ) : (
+          <span key={index}>{part}</span>
+        ),
+      )}
+    </div>
+  );
+}
+
+interface StageProps {
+  stageRef: RefObject<HTMLElement>;
+  current: Song | null;
+  keys: KeyContext | null;
+  columns: string[][];
+  settings: Settings;
+  fontSize: number;
+  onOpenFilePicker: () => void;
+  onPasteFromEmpty: () => void;
+  onOpenText: (text: string, fallbackTitle: string) => void;
+}
+
+export function Stage({
+  stageRef,
+  current,
+  keys,
+  columns,
+  settings,
+  fontSize,
+  onOpenFilePicker,
+  onPasteFromEmpty,
+  onOpenText,
+}: StageProps) {
+  return (
+    <section
+      ref={stageRef}
+      className="stage"
+      style={{ fontSize, lineHeight: settings.lineSpacing }}
+    >
+      {current ? (
+        <>
+          <div
+            className="tone-indicator"
+            key={`${current.tone}-${current.capo}`}
+            aria-live="polite"
+          >
+            <strong>{keys?.current ?? describeTone(current.tone)}</strong>
+            <span>
+              {current.capo > 0
+                ? `capo ${current.capo}${keys?.shape ? ` · forma de ${keys.shape}` : ""}`
+                : "sem capo"}
+            </span>
+          </div>
+          <div
+            className="sheet"
+            style={{
+              gridTemplateColumns: `repeat(${settings.columns}, minmax(0, 1fr))`,
+            }}
+          >
+            {columns.map((column, index) => (
+              <div className="sheet-column" key={index}>
+                {column.map((line, lineIndex) => (
+                  <SheetLine key={lineIndex} line={line} />
+                ))}
+              </div>
+            ))}
+          </div>
+        </>
+      ) : (
+        <div className="empty-stage">
+          <h2>Nenhuma cifra aberta</h2>
+          <p>
+            Abra um arquivo .txt, cole o texto de uma cifra ou veja o exemplo
+            para conhecer a tela. O que você abrir fica na biblioteca, com tom e
+            capo lembrados.
+          </p>
+          <div className="empty-actions">
+            <button
+              type="button"
+              className="primary"
+              onClick={onOpenFilePicker}
+            >
+              Abrir .txt
+            </button>
+            <button type="button" onClick={onPasteFromEmpty}>
+              Colar cifra
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenText(EXAMPLE_SONG, "Canção Inventada")}
+            >
+              Exemplo
+            </button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
