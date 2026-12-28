@@ -203,3 +203,43 @@ export function declaredKey(text: string, semitones: number): string | null {
   }
   return null;
 }
+
+/**
+ * Contexto do tom para a tela responder "em que tom, com capo onde":
+ * tom original declarado, tom que soa agora e forma que a mão toca
+ * (tom atual menos a casa do capo). Sem "Tom:" declarado, tudo null —
+ * o app não inventa tom que a cifra não declarou.
+ */
+export interface KeyContext {
+  original: string | null;
+  current: string | null;
+  shape: string | null;
+}
+
+export function keyContext(
+  text: string,
+  tone: number,
+  capo: number,
+): KeyContext {
+  return {
+    original: declaredKey(text, 0),
+    current: declaredKey(text, tone),
+    shape: declaredKey(text, tone - capo),
+  };
+}
+
+/** Transposição em linguagem de músico, não código: "+2" vira frase. */
+export function describeTone(tone: number): string {
+  if (tone === 0) return "tom original da cifra";
+  const amount = Math.abs(tone);
+  const unit = amount === 1 ? "semitom" : "semitons";
+  const direction = tone > 0 ? "acima" : "abaixo";
+  return `${amount} ${unit} ${direction} do original`;
+}
+
+/** Limite da transposição pelos controles: além de 11, é outro tom. */
+export const TONE_LIMIT = 11;
+
+export function clampTone(tone: number): number {
+  return Math.min(TONE_LIMIT, Math.max(-TONE_LIMIT, tone));
+}

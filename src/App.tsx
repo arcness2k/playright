@@ -7,17 +7,25 @@ import {
   type ChangeEvent,
 } from "react";
 import {
+  clampTone,
   declaredKey,
+  describeTone,
   isChord,
   isChordLine,
   isSectionLine,
+  keyContext,
   transposeText,
 } from "./lib/chords";
+import { splitColumns } from "./lib/columns";
 import {
   EXAMPLE_SONG,
+  findExistingSong,
+  guessTitleArtist,
+  loadLastSongId,
   loadSettings,
   loadSongs,
   newSong,
+  saveLastSongId,
   saveSettings,
   saveSongs,
   type Settings,
@@ -32,15 +40,12 @@ const THEMES: { value: ThemeName; label: string }[] = [
   { value: "azul-classico", label: "Azul clássico" },
 ];
 
-/** Divide as linhas em colunas equilibradas, sem quebrar no meio de um bloco. */
-function splitColumns(lines: string[], columns: number): string[][] {
-  const perColumn = Math.ceil(lines.length / columns);
-  return Array.from({ length: columns }, (_, index) =>
-    lines.slice(index * perColumn, (index + 1) * perColumn),
-  );
-}
+/** Arquivo de cifra é texto: acima disso não é cifra, é engano. */
+const MAX_FILE_BYTES = 2_000_000;
+/** Piso de leitura ao vivo: abaixo disso, rola em vez de encolher. */
+const MIN_FIT_FONT = 12;
 
-/** Renderiza uma linha destacando acordes e seções. */
+/** Renderiza uma linha destacando acordes e seções. Texto é dado, nunca HTML. */
 function SheetLine({ line }: { line: string }) {
   if (isSectionLine(line)) {
     return <div className="sheet-line section-line">{line || " "}</div>;
@@ -64,17 +69,42 @@ function SheetLine({ line }: { line: string }) {
   );
 }
 
+/** Meta da biblioteca em linguagem de músico, não código T:/C:. */
+function songMeta(song: Song): string {
+  const key = declaredKey(song.text, song.tone);
+  const parts: string[] = [];
+  if (song.artist) parts.push(song.artist);
+  if (key) parts.push(`tom ${key}`);
+  else if (song.tone !== 0)
+    parts.push(`${song.tone > 0 ? "+" : ""}${song.tone} semitons`);
+  if (song.capo > 0) parts.push(`capo ${song.capo}`);
+  return parts.join(" · ");
+}
+
 export default function App() {
   const [songs, setSongs] = useState<Song[]>(() => loadSongs());
   const [settings, setSettings] = useState<Settings>(() => loadSettings());
-  const [currentId, setCurrentId] = useState<string | null>(null);
+  // Reabre onde parou: a última música, já no tom e capo lembrados.
+  const [currentId, setCurrentId] = useState<string | null>(() => {
+    const lastId = loadLastSongId();
+    return lastId && loadSongs().some((song) => song.id === lastId)
+      ? lastId
+      : null;
+  });
   const [search, setSearch] = useState("");
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState("");
+  const [pasteError, setPasteError] = useState<string | null>(null);
   const [editOpen, setEditOpen] = useState(false);
   const [editText, setEditText] = useState("");
+  const [editError, setEditError] = useState<string | null>(null);
   const [stageMode, setStageMode] = useState(false);
-  const [fitFontSize, setFitFontSize] = useState<number | null>(null);
+  const [fit, setFit] = useState<{ size: number; fits: boolean } | null>(
+    null,
+  );
+  const [notice, setNotice] = useState<string | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const stageRef = useRef<HTMLElement>(null);
   const lastFileRef = useRef<{ name: string; text: string } | null>(null);
@@ -83,6 +113,7 @@ export default function App() {
 
   useEffect(() => saveSongs(songs), [songs]);
   useEffect(() => saveSettings(settings), [settings]);
+  useEffect(() => saveLastSongId(currentId), [currentId]);
   useEffect(() => {
     document.documentElement.dataset.theme = settings.theme;
   }, [settings.theme]);
@@ -100,17 +131,47 @@ export default function App() {
     [currentId],
   );
 
-  const openText = useCallback((text: string, fallbackTitle: string) => {
-    const song = newSong(text, fallbackTitle);
-    setSongs((previous) => [song, ...previous]);
-    setCurrentId(song.id);
-  }, []);
+  const openText = useCallback(
+    (text: string, fallbackTitle: string) => {
+      // Mesma cifra de novo abre a salva, com tom/capo lembrados — sem cópia.
+      const existing = findExistingSong(songs, text);
+      if (existing) {
+        setCurrentId(existing.id);
+        setNotice(
+          `“${existing.title}” já estava na biblioteca. Abri a salva, no tom e capo lembrados.`,
+        );
+        return;
+      }
+      const song = newSong(text, fallbackTitle);
+      setSongs((previous) => [song, ...previous]);
+      setCurrentId(song.id);
+      setNotice(null);
+    },
+    [songs],
+  );
 
   const openFile = useCallback(
     async (file: File) => {
-      const text = await file.text();
-      lastFileRef.current = { name: file.name, text };
-      openText(text, file.name.replace(/\.txt$/i, ""));
+      try {
+        if (file.size > MAX_FILE_BYTES) {
+          setFileError(
+            `“${file.name}” tem mais de 2 MB. Cifra em texto não chega perto disso — confira se é o arquivo certo.`,
+          );
+          return;
+        }
+        const text = await file.text();
+        if (!text.trim()) {
+          setFileError(`“${file.name}” está vazio. Nada foi aberto.`);
+          return;
+        }
+        setFileError(null);
+        lastFileRef.current = { name: file.name, text };
+        openText(text, file.name.replace(/\.txt$/i, ""));
+      } catch {
+        setFileError(
+          `Não consegui ler “${file.name}”. A biblioteca continua como estava.`,
+        );
+      }
     },
     [openText],
   );
@@ -123,7 +184,7 @@ export default function App() {
 
   const changeTone = useCallback(
     (delta: number) => {
-      if (current) updateCurrent({ tone: current.tone + delta });
+      if (current) updateCurrent({ tone: clampTone(current.tone + delta) });
     },
     [current, updateCurrent],
   );
@@ -149,24 +210,44 @@ export default function App() {
         site === "google"
           ? `https://www.google.com/search?q=${query}`
           : `https://www.youtube.com/results?search_query=${query}`;
-      window.open(url, "_blank", "noopener");
+      window.open(url, "_blank", "noopener,noreferrer");
     },
     [current],
   );
 
   const advanceScreen = useCallback(() => {
     const stage = stageRef.current;
-    if (stage)
-      stage.scrollBy({ top: stage.clientHeight * 0.9, behavior: "smooth" });
+    if (!stage) return;
+    // Frequente é seco; e quem pediu menos movimento não ganha rolagem suave.
+    const reduced = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    stage.scrollBy({
+      top: stage.clientHeight * 0.9,
+      behavior: reduced ? "auto" : "smooth",
+    });
   }, []);
 
-  // Atalhos do visualizador original.
+  // Atalhos do visualizador original, preservados.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement;
-      if (target.tagName === "TEXTAREA" || target.tagName === "INPUT") return;
+      if (
+        target.tagName === "TEXTAREA" ||
+        target.tagName === "INPUT" ||
+        target.tagName === "SELECT"
+      )
+        return;
       const key = event.key.toLowerCase();
-      if (event.ctrlKey && key === "k") {
+      if (event.ctrlKey && event.altKey && key === "o") {
+        event.preventDefault();
+        if (lastFileRef.current) {
+          openText(
+            lastFileRef.current.text,
+            lastFileRef.current.name.replace(/\.txt$/i, ""),
+          );
+        }
+      } else if (event.ctrlKey && key === "k") {
         event.preventDefault();
         changeTone(1);
       } else if (event.ctrlKey && key === "j") {
@@ -178,14 +259,6 @@ export default function App() {
       } else if (event.altKey && key === "j") {
         event.preventDefault();
         changeCapo(-1);
-      } else if (event.ctrlKey && event.altKey && key === "o") {
-        event.preventDefault();
-        if (lastFileRef.current) {
-          openText(
-            lastFileRef.current.text,
-            lastFileRef.current.name.replace(/\.txt$/i, ""),
-          );
-        }
       } else if (event.ctrlKey && key === "o") {
         event.preventDefault();
         fileInputRef.current?.click();
@@ -215,12 +288,14 @@ export default function App() {
     () => splitColumns(lines, settings.columns),
     [lines, settings.columns],
   );
-  const key = current ? declaredKey(current.text, current.tone) : null;
+  const keys = current
+    ? keyContext(current.text, current.tone, current.capo)
+    : null;
 
   // Ajuste automático: maior fonte que ainda cabe a música inteira na tela.
   useEffect(() => {
     if (!settings.autoFit || !current) {
-      setFitFontSize(null);
+      setFit(null);
       return;
     }
     const compute = () => {
@@ -232,9 +307,11 @@ export default function App() {
         stage.clientHeight / (linesPerColumn * settings.lineSpacing);
       const byWidth =
         (stage.clientWidth / settings.columns - 24) / (longest * 0.6);
-      setFitFontSize(
-        Math.max(10, Math.min(28, Math.floor(Math.min(byHeight, byWidth)))),
-      );
+      const ideal = Math.floor(Math.min(byHeight, byWidth));
+      setFit({
+        size: Math.max(MIN_FIT_FONT, Math.min(28, ideal)),
+        fits: ideal >= MIN_FIT_FONT,
+      });
     };
     compute();
     window.addEventListener("resize", compute);
@@ -248,8 +325,8 @@ export default function App() {
     stageMode,
   ]);
 
-  const fontSize =
-    settings.autoFit && fitFontSize ? fitFontSize : settings.fontSize;
+  const fontSize = settings.autoFit && fit ? fit.size : settings.fontSize;
+  const doesNotFit = settings.autoFit && fit !== null && !fit.fits;
 
   const downloadTransposed = () => {
     if (!current) return;
@@ -257,7 +334,9 @@ export default function App() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `${current.title || "cifra"}.txt`;
+    link.download = keys?.shape
+      ? `${current.title || "cifra"} (forma de ${keys.shape}).txt`
+      : `${current.title || "cifra"}.txt`;
     link.click();
     URL.revokeObjectURL(url);
   };
@@ -271,14 +350,59 @@ export default function App() {
     `${song.artist} ${song.title}`.toLowerCase().includes(search.toLowerCase()),
   );
 
+  // Prévia do que foi colado: recompensa cedo, erro só ao confirmar.
+  const pastePreview = pasteText.trim()
+    ? (() => {
+        const { title, artist } = guessTitleArtist(pasteText, "Cifra colada");
+        const key = declaredKey(pasteText, 0);
+        const lineCount = pasteText.split("\n").length;
+        return [
+          artist ? `${artist} — ${title}` : title,
+          key ? `tom ${key}` : null,
+          `${lineCount} linhas`,
+        ]
+          .filter(Boolean)
+          .join(" · ");
+      })()
+    : null;
+
+  const confirmPaste = () => {
+    if (!pasteText.trim()) {
+      setPasteError("Cole o texto da cifra antes de abrir.");
+      return;
+    }
+    openText(pasteText, "Cifra colada");
+    setPasteText("");
+    setPasteError(null);
+    setPasteOpen(false);
+  };
+
+  const confirmEdit = () => {
+    if (!editText.trim()) {
+      setEditError(
+        "O texto ficou vazio. Para tirar a música da biblioteca, use o × ao lado dela.",
+      );
+      return;
+    }
+    updateCurrent({ text: editText });
+    setEditError(null);
+    setEditOpen(false);
+  };
+
   return (
     <div className={stageMode ? "app stage-mode" : "app"}>
       {!stageMode && (
         <aside className="sidebar">
           <h1>PlayRight</h1>
-          <p className="tagline">Visualizador de cifras para notebook</p>
+          <p className="tagline">
+            A cifra inteira na tela, no tom em que você toca.
+          </p>
           <div className="sidebar-actions">
-            <button type="button" onClick={() => fileInputRef.current?.click()}>
+            <button
+              type="button"
+              className="primary"
+              onClick={() => fileInputRef.current?.click()}
+            >
               Abrir .txt
             </button>
             <button type="button" onClick={() => setPasteOpen((open) => !open)}>
@@ -298,23 +422,30 @@ export default function App() {
             hidden
             onChange={onFileChange}
           />
+          {fileError && (
+            <p className="error" role="alert">
+              {fileError}
+            </p>
+          )}
           {pasteOpen && (
             <div className="paste-box">
               <textarea
                 value={pasteText}
-                onChange={(event) => setPasteText(event.target.value)}
+                onChange={(event) => {
+                  setPasteText(event.target.value);
+                  setPasteError(null);
+                }}
                 placeholder="Cole aqui o texto da cifra…"
                 rows={8}
+                aria-label="Texto da cifra colada"
               />
-              <button
-                type="button"
-                disabled={!pasteText.trim()}
-                onClick={() => {
-                  openText(pasteText, "Cifra colada");
-                  setPasteText("");
-                  setPasteOpen(false);
-                }}
-              >
+              {pastePreview && <p className="preview">{pastePreview}</p>}
+              {pasteError && (
+                <p className="error" role="alert">
+                  {pasteError}
+                </p>
+              )}
+              <button type="button" className="primary" onClick={confirmPaste}>
                 Abrir cifra colada
               </button>
             </div>
@@ -325,6 +456,7 @@ export default function App() {
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             placeholder="Buscar na biblioteca…"
+            aria-label="Buscar na biblioteca"
           />
           <ul className="library">
             {visibleSongs.map((song) => (
@@ -335,82 +467,133 @@ export default function App() {
                   onClick={() => setCurrentId(song.id)}
                 >
                   <span className="song-title">{song.title}</span>
-                  <span className="song-meta">
-                    {song.artist}
-                    {song.tone !== 0 || song.capo !== 0
-                      ? ` · T:${song.tone > 0 ? "+" : ""}${song.tone} C:${song.capo}`
-                      : ""}
+                  {songMeta(song) && (
+                    <span className="song-meta">{songMeta(song)}</span>
+                  )}
+                </button>
+                {confirmRemoveId === song.id ? (
+                  <span className="remove-confirm">
+                    <button
+                      type="button"
+                      className="danger"
+                      onClick={() => {
+                        setSongs((previous) =>
+                          previous.filter((item) => item.id !== song.id),
+                        );
+                        if (currentId === song.id) setCurrentId(null);
+                        setConfirmRemoveId(null);
+                      }}
+                    >
+                      Remover
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmRemoveId(null)}
+                    >
+                      Manter
+                    </button>
                   </span>
-                </button>
-                <button
-                  type="button"
-                  className="song-remove"
-                  aria-label={`Remover ${song.title}`}
-                  onClick={() => {
-                    setSongs((previous) =>
-                      previous.filter((item) => item.id !== song.id),
-                    );
-                    if (currentId === song.id) setCurrentId(null);
-                  }}
-                >
-                  ×
-                </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="song-remove"
+                    aria-label={`Remover ${song.title}`}
+                    onClick={() => setConfirmRemoveId(song.id)}
+                  >
+                    ×
+                  </button>
+                )}
               </li>
             ))}
-            {visibleSongs.length === 0 && (
+            {visibleSongs.length === 0 && songs.length > 0 && (
               <li className="library-empty">
-                Nenhuma cifra salva ainda. Abra um .txt ou cole uma cifra.
+                Nada na biblioteca com “{search}”.{" "}
+                <button
+                  type="button"
+                  className="link"
+                  onClick={() => setSearch("")}
+                >
+                  Limpar a busca
+                </button>
+              </li>
+            )}
+            {songs.length === 0 && (
+              <li className="library-empty">
+                Nenhuma cifra salva ainda. Abra um .txt ou cole uma cifra —
+                ela fica aqui, com tom e capo lembrados.
               </li>
             )}
           </ul>
           <p className="shortcuts">
-            Ctrl+K/J tom · Alt+K/J capo · Ctrl+O abrir · Ctrl+G Google · Ctrl+P
-            YouTube · Espaço avançar
+            Ctrl+K/J tom · Alt+K/J capo · Ctrl+O abrir · Ctrl+Alt+O reabrir ·
+            Ctrl+G Google · Ctrl+P YouTube · Espaço avançar
           </p>
         </aside>
       )}
 
       <main className="main">
         <header className="toolbar">
-          <div className="toolbar-group" aria-label="Tom e capotraste">
-            <span>Tom</span>
+          <div className="toolbar-group key-controls" aria-label="Tom e capotraste">
+            <span className="control-label">Tom</span>
             <button
               type="button"
+              aria-label="Descer o tom"
               onClick={() => changeTone(-1)}
               disabled={!current}
             >
               −
             </button>
-            <strong>
-              {current ? `${current.tone > 0 ? "+" : ""}${current.tone}` : "0"}
-              {key ? ` (${key})` : ""}
+            <strong className="key-value">
+              {keys?.current
+                ? keys.original === keys.current
+                  ? keys.current
+                  : `${keys.original} → ${keys.current}`
+                : current
+                  ? `${current.tone > 0 ? "+" : ""}${current.tone}`
+                  : "—"}
             </strong>
             <button
               type="button"
+              aria-label="Subir o tom"
               onClick={() => changeTone(1)}
               disabled={!current}
             >
               +
             </button>
-            <span>Capo</span>
+            <span className="control-label">Capo</span>
             <button
               type="button"
+              aria-label="Descer o capotraste"
               onClick={() => changeCapo(-1)}
               disabled={!current}
             >
               −
             </button>
-            <strong>{current?.capo ?? 0}</strong>
+            <strong className="capo-value">{current?.capo ?? 0}</strong>
             <button
               type="button"
+              aria-label="Subir o capotraste"
               onClick={() => changeCapo(1)}
               disabled={!current}
             >
               +
             </button>
+            {current && (
+              <span className="key-context">
+                {keys?.current
+                  ? current.capo > 0
+                    ? `soando em ${keys.current}, forma de ${keys.shape} com capo na ${current.capo}ª casa`
+                    : `soando em ${keys.current}, sem capo`
+                  : `${describeTone(current.tone)}${
+                      current.capo > 0
+                        ? `, capo na ${current.capo}ª casa`
+                        : ", sem capo"
+                    }`}
+              </span>
+            )}
           </div>
 
-          <div className="toolbar-group" aria-label="Aparência">
+          <div className="toolbar-group appearance" aria-label="Aparência">
             <label>
               Tema
               <select
@@ -448,13 +631,14 @@ export default function App() {
               </select>
             </label>
             <label>
-              Fonte
+              Fonte {fontSize}px
               <input
                 type="range"
                 min={11}
                 max={28}
                 value={settings.fontSize}
                 disabled={settings.autoFit}
+                aria-label="Tamanho da fonte"
                 onChange={(event) =>
                   setSettings({
                     ...settings,
@@ -471,6 +655,7 @@ export default function App() {
                 max={1.8}
                 step={0.05}
                 value={settings.lineSpacing}
+                aria-label="Espaçamento entre linhas"
                 onChange={(event) =>
                   setSettings({
                     ...settings,
@@ -489,15 +674,22 @@ export default function App() {
               />
               Caber na tela
             </label>
+            {doesNotFit && (
+              <span className="fit-warning">
+                Não coube inteira legível — Espaço avança.
+              </span>
+            )}
           </div>
 
-          <div className="toolbar-group" aria-label="Ações">
+          <div className="toolbar-group actions" aria-label="Ações">
             <button
               type="button"
+              className="stage-hide"
               disabled={!current}
               onClick={() => {
                 if (current) {
                   setEditText(current.text);
+                  setEditError(null);
                   setEditOpen((open) => !open);
                 }
               }}
@@ -506,10 +698,11 @@ export default function App() {
             </button>
             <button
               type="button"
+              className="stage-hide"
               disabled={!current}
               onClick={downloadTransposed}
             >
-              Baixar .txt
+              Baixar no tom atual
             </button>
             <button type="button" onClick={() => setStageMode((on) => !on)}>
               {stageMode ? "Sair do palco" : "Modo palco"}
@@ -520,22 +713,38 @@ export default function App() {
           </div>
         </header>
 
+        {notice && (
+          <p className="notice" role="status">
+            {notice}{" "}
+            <button
+              type="button"
+              className="link"
+              onClick={() => setNotice(null)}
+            >
+              Entendi
+            </button>
+          </p>
+        )}
+
         {editOpen && current && (
           <div className="edit-box">
             <textarea
               value={editText}
-              onChange={(event) => setEditText(event.target.value)}
+              onChange={(event) => {
+                setEditText(event.target.value);
+                setEditError(null);
+              }}
               rows={12}
+              aria-label="Texto da cifra"
             />
+            {editError && (
+              <p className="error" role="alert">
+                {editError}
+              </p>
+            )}
             <div className="edit-actions">
-              <button
-                type="button"
-                onClick={() => {
-                  updateCurrent({ text: editText });
-                  setEditOpen(false);
-                }}
-              >
-                Salvar
+              <button type="button" className="primary" onClick={confirmEdit}>
+                Salvar texto
               </button>
               <button type="button" onClick={() => setEditOpen(false)}>
                 Cancelar
@@ -551,12 +760,17 @@ export default function App() {
         >
           {current ? (
             <>
-              <div className="tone-indicator">
-                T:{current.tone > 0 ? "+" : ""}
-                {current.tone}
-                {key ? ` (${key})` : ""}
-                <br />
-                C:{current.capo}
+              <div
+                className="tone-indicator"
+                key={`${current.tone}-${current.capo}`}
+                aria-live="polite"
+              >
+                <strong>{keys?.current ?? describeTone(current.tone)}</strong>
+                <span>
+                  {current.capo > 0
+                    ? `capo ${current.capo}${keys?.shape ? ` · forma de ${keys.shape}` : ""}`
+                    : "sem capo"}
+                </span>
               </div>
               <div
                 className="sheet"
@@ -577,9 +791,34 @@ export default function App() {
             <div className="empty-stage">
               <h2>Nenhuma cifra aberta</h2>
               <p>
-                Abra um arquivo .txt, cole o texto de uma cifra ou abra o
-                exemplo para conhecer a tela.
+                Abra um arquivo .txt, cole o texto de uma cifra ou veja o
+                exemplo para conhecer a tela. O que você abrir fica na
+                biblioteca, com tom e capo lembrados.
               </p>
+              <div className="empty-actions">
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  Abrir .txt
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStageMode(false);
+                    setPasteOpen(true);
+                  }}
+                >
+                  Colar cifra
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openText(EXAMPLE_SONG, "Canção Inventada")}
+                >
+                  Exemplo
+                </button>
+              </div>
             </div>
           )}
         </section>

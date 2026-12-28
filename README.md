@@ -13,9 +13,12 @@ alto contraste, biblioteca de músicas salvas e controles visíveis.
 
 - Abre arquivo `.txt` de cifra ou texto colado; biblioteca salva no
   navegador (localStorage) com busca, lembrando tom e capo de cada música.
-- Música inteira em 1, 2 ou 3 colunas, fonte monoespaçada, acordes
-  destacados acima da letra e seções como `[Intro]` e `[Refrão]` em outra
-  cor. Indicador `T:`/`C:` no canto, como no original.
+  Reabrir o app cai na última música aberta, e importar a mesma cifra de
+  novo abre a salva em vez de criar cópia.
+- Música inteira em 1, 2 ou 3 colunas sem separar acorde da letra na
+  quebra de coluna, fonte monoespaçada e acorde como única cor viva da
+  tela. O canto mostra o tom que soa e a forma da mão com o capo
+  ("soando em A, forma de G com capo na 2ª casa"), não código.
 - Transposição de tom reconhecendo acordes (`E7M`, `F#m7`, `E/G#`, `B4`,
   `sus`, `dim`, `add` etc.) sem transpor palavras da letra. Capotraste
   mostra as formas a tocar com o capo na casa escolhida.
