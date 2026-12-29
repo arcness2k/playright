@@ -155,7 +155,7 @@ G                    D/F#
 
 ## Privacidade, backup e pendências de distribuição
 
-Versão atual: 0.8.0 (também visível no rodapé da biblioteca).
+Versão atual: 0.8.1 (também visível no rodapé da biblioteca).
 
 Privacidade, sem letra miúda: cifras, setlist, preparações e
 preferências ficam neste computador (armazenamento do navegador,

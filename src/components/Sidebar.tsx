@@ -13,7 +13,7 @@ import { guessTitleArtist, searchSongs, type Song } from "../lib/songs";
 import type { PlayRightBackup } from "../lib/backup";
 
 /** Versão visível: quem recebe o app sabe o que está usando. */
-export const APP_VERSION = "0.8.0";
+export const APP_VERSION = "0.8.1";
 const MAX_PASTE_BYTES = 2_000_000;
 
 /** Meta da biblioteca em linguagem de músico, não código T:/C:. */

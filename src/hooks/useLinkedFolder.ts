@@ -55,7 +55,10 @@ interface Options {
     options?: { resetSource?: boolean },
   ) => string | null;
   unlinkFolder: () => void;
-  setNotice: (notice: string | null) => void;
+  setNotice: (
+    notice: string | null,
+    options?: { persistent?: boolean; summary?: boolean },
+  ) => void;
   reportStorage?: (ok: boolean) => void;
 }
 
@@ -307,6 +310,7 @@ export function useLinkedFolder({
       setState({ ...previousState, progress: 0 });
       setNotice(
         `A pasta “${handle.name}” não tem nenhum .txt de cifra, então continuei acompanhando “${previousState.name ?? previousHandle.name}”. Nada mudou.`,
+        { summary: true },
       );
       return {
         status: "empty-kept-previous",
@@ -335,6 +339,7 @@ export function useLinkedFolder({
       sessionOnly = true;
       setNotice(
         `Pasta “${handle.name}” vinculada só nesta sessão: não consegui guardar o vínculo neste computador (${describeFolderError(error)}). Ao reabrir, vincule de novo.`,
+        { persistent: true },
       );
     }
     if (!generationRef.current.isCurrent(generation))
@@ -343,6 +348,7 @@ export function useLinkedFolder({
     if (result.message === null && result.scan.files.length > 0 && !sessionOnly)
       setNotice(
         `Pasta “${handle.name}” vinculada. Salve um .txt nela e volte aqui: a música entra sozinha.`,
+        { summary: true },
       );
     return {
       status: "linked",
@@ -378,6 +384,7 @@ export function useLinkedFolder({
       }));
       setNotice(
         `Sem permissão de leitura, não consigo ver a pasta “${handle.name}”. A biblioteca continua como estava.`,
+        { persistent: true },
       );
       return;
     }
@@ -448,6 +455,7 @@ export function useLinkedFolder({
     unlinkFolder();
     setNotice(
       "Pasta desvinculada. As músicas continuam na biblioteca como manuais, e a lista de arquivos ignorados foi limpa: se vincular de novo, eles podem voltar.",
+      { summary: true },
     );
   }, [forgetLink, setNotice, unlinkFolder]);
 
@@ -482,6 +490,7 @@ export function useLinkedFolder({
             scan.files.length === 0
               ? "Nenhum .txt aproveitável nessa pasta. Nada mudou na biblioteca."
               : "Pasta importada: nada novo, a biblioteca já tinha essas cifras.",
+            { summary: true },
           );
         return {
           fileCount: scan.files.length,

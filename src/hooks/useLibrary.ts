@@ -38,20 +38,37 @@ import {
   type Song,
   type SongDisplay,
 } from "../lib/songs";
+import {
+  dismissNotice as dismissFromQueue,
+  enqueueNotice,
+  expireNotices,
+  nextNoticeExpiry,
+  visibleNotices,
+  SUMMARY_NOTICE_MS,
+  TRANSIENT_NOTICE_MS,
+  type NoticeItem,
+} from "../lib/notices";
 import { takeQuarantineNotices } from "../lib/storage";
 
 /**
  * Biblioteca, setlist e tema, com persistência. Guardar nunca falha
  * em silêncio: escrita devolve sucesso/falha e a falha vira aviso
  * único e persistente, com saída prática (exportar backup), sem
- * repetir a cada tecla. Avisos formam fila simples: nenhum
- * sobrescreve o outro.
+ * repetir a cada tecla. Avisos formam fila: nenhum sobrescreve o
+ * outro, transitório expira sozinho e só quem pede ação fica até a
+ * pessoa agir ou dispensar (regra em lib/notices.ts).
  */
-export interface AppNotice {
-  id: number;
-  text: string;
-  actionLabel?: string;
+export interface AppNotice extends NoticeItem {
   onAction?: () => void;
+}
+
+export interface PushNoticeOptions {
+  label?: string;
+  onAction?: () => void;
+  /** Erro com saída: fica até agir ou dispensar, sem expirar. */
+  persistent?: boolean;
+  /** Resumo para ler ganha mais tempo que sinal de fronteira. */
+  summary?: boolean;
 }
 let noticeSeq = 0;
 
@@ -78,8 +95,14 @@ export function useLibrary() {
   const [ignoredPaths, setIgnoredPaths] = useState<string[]>([
     ...initial.ignoredPaths,
   ]);
+  // Quarentena pede decisão de quem usa: aviso de ação, sem expiração.
   const [notices, setNotices] = useState<AppNotice[]>(() =>
-    initial.quarantineNotices.map((text) => ({ id: ++noticeSeq, text })),
+    initial.quarantineNotices.map((text) => ({
+      id: ++noticeSeq,
+      text,
+      kind: "action" as const,
+      expiresAt: null,
+    })),
   );
   const [storageWarning, setStorageWarning] = useState(false);
   const songsRef = useRef(songs);
@@ -89,37 +112,52 @@ export function useLibrary() {
   const ignoredRef = useRef(new Set(initial.ignoredPaths));
   const suppressSongsSaveRef = useRef(false);
   const current = songs.find((s) => s.id === currentId) ?? null;
-  const notice = notices[0] ?? null;
+  const visible = visibleNotices(notices);
 
   const pushNotice = useCallback(
-    (text: string, action?: { label: string; onAction: () => void }) => {
+    (text: string, options: PushNoticeOptions = {}) => {
+      const now = Date.now();
+      const ttlMs = options.summary ? SUMMARY_NOTICE_MS : TRANSIENT_NOTICE_MS;
+      // Com botão de ação ou erro com saída, fica; o resto expira.
+      const persistent = options.persistent || options.onAction !== undefined;
       setNotices((prev) =>
-        prev.some((n) => n.text === text)
-          ? prev
-          : [
-              ...prev,
-              {
-                id: ++noticeSeq,
-                text,
-                actionLabel: action?.label,
-                onAction: action?.onAction,
-              },
-            ],
+        enqueueNotice(
+          prev,
+          {
+            id: ++noticeSeq,
+            text,
+            kind: persistent ? ("action" as const) : ("transient" as const),
+            expiresAt: persistent ? null : now + ttlMs,
+            actionLabel: options.label,
+            onAction: options.onAction,
+          },
+          now,
+          ttlMs,
+        ),
       );
     },
     [],
   );
   const setNotice = useCallback(
-    (text: string | null) => {
-      if (text) pushNotice(text);
-      else setNotices((prev) => prev.slice(1));
+    (text: string | null, options: PushNoticeOptions = {}) => {
+      if (text) pushNotice(text, options);
     },
     [pushNotice],
   );
-  const dismissNotice = useCallback(
-    () => setNotices((prev) => prev.slice(1)),
-    [],
-  );
+  const dismissNotice = useCallback((id: number) => {
+    setNotices((prev) => dismissFromQueue(prev, id));
+  }, []);
+
+  // Um temporizador só, armado para o próximo vencimento da fila.
+  useEffect(() => {
+    const next = nextNoticeExpiry(notices);
+    if (next === null) return;
+    const timer = window.setTimeout(
+      () => setNotices((prev) => expireNotices(prev, Date.now())),
+      Math.max(0, next - Date.now()),
+    );
+    return () => window.clearTimeout(timer);
+  }, [notices]);
   const reportStorage = useCallback((ok: boolean) => {
     if (!ok) setStorageWarning(true);
   }, []);
@@ -241,6 +279,7 @@ export function useLibrary() {
       saveIgnored(next);
       pushNotice(
         `“${path}” volta a entrar na próxima leitura da pasta. “Atualizar agora” traz já.`,
+        { summary: true },
       );
     },
     [pushNotice, saveIgnored],
@@ -252,7 +291,7 @@ export function useLibrary() {
         resetSource: options.resetSource,
       });
       if (result.songs !== songsRef.current) setSongs(result.songs);
-      if (result.message) pushNotice(result.message);
+      if (result.message) pushNotice(result.message, { summary: true });
       return result.message;
     },
     [pushNotice],
@@ -270,6 +309,7 @@ export function useLibrary() {
     updateCurrent({ folderPath: null, folderMissing: false });
     pushNotice(
       `“${song.title}” agora é manual: editar aqui não é mais substituído pela pasta. O arquivo “${song.folderPath}” não volta sozinho — desfazer fica na lista de ignorados.`,
+      { summary: true },
     );
   }, [currentId, pushNotice, saveIgnored, updateCurrent]);
   const saveEdit = useCallback(
@@ -362,6 +402,7 @@ export function useLibrary() {
         mode === "replace"
           ? `Backup restaurado: ${result.songs.length} ${result.songs.length === 1 ? "cifra" : "cifras"} na biblioteca.`
           : `Backup mesclado sem apagar nada: ${result.added} ${result.added === 1 ? "cifra nova" : "cifras novas"}, ${result.updated} ${result.updated === 1 ? "atualizada" : "atualizadas"}.`,
+        { summary: true },
       );
     },
     [pushNotice, saveIgnored],
@@ -390,7 +431,7 @@ export function useLibrary() {
     current,
     currentId,
     setCurrentId,
-    notice,
+    notices: visible,
     setNotice,
     pushNotice,
     dismissNotice,

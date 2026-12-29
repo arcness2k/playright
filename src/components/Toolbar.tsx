@@ -26,7 +26,6 @@ interface ToolbarProps {
   /** Máximo de colunas numa tela; a última pode usar menos. */
   columns: number;
   pageCount: number;
-  autoPaginated: boolean;
   stageMode: boolean;
   onChangeTone: (delta: number) => void;
   onChangeCapo: (delta: number) => void;
@@ -34,9 +33,6 @@ interface ToolbarProps {
   onDownload: () => void;
   onToggleStageMode: () => void;
   onToggleFullscreen: () => void;
-  /** Paginação absurda de ajuste herdado: aviso e volta em um clique. */
-  layoutWarning: string | null;
-  onResetDisplay: () => void;
 }
 
 export function Toolbar({
@@ -49,7 +45,6 @@ export function Toolbar({
   fontSize,
   columns,
   pageCount,
-  autoPaginated,
   stageMode,
   onChangeTone,
   onChangeCapo,
@@ -57,8 +52,6 @@ export function Toolbar({
   onDownload,
   onToggleStageMode,
   onToggleFullscreen,
-  layoutWarning,
-  onResetDisplay,
 }: ToolbarProps) {
   return (
     <header className="toolbar">
@@ -108,7 +101,7 @@ export function Toolbar({
           +
         </button>
         {current && (
-          <span className="key-context">
+          <span className="key-context stage-hide">
             {keys?.current
               ? current.capo > 0
                 ? `soando em ${keys.current}, forma de ${keys.shape} com capo na ${current.capo}ª casa`
@@ -189,19 +182,6 @@ export function Toolbar({
           />
           Caber na tela
         </label>
-        {layoutWarning && (
-          <span className="fit-warning" role="alert">
-            {layoutWarning}{" "}
-            <button type="button" className="link" onClick={onResetDisplay}>
-              Voltar a caber na tela
-            </button>
-          </span>
-        )}
-        {autoPaginated && !layoutWarning && (
-          <span className="fit-warning">
-            Não coube legível numa tela — Espaço avança.
-          </span>
-        )}
       </div>
 
       <div className="toolbar-group actions" aria-label="Ações">

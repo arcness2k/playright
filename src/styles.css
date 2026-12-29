@@ -326,13 +326,71 @@ button.link {
   line-height: 1.45;
 }
 
+/*
+ * Aviso é camada flutuante sobre a faixa reservada do palco, nunca
+ * item do fluxo: aparecer ou sumir não muda tamanho nem posição da
+ * cifra. Transitório expira sozinho; quem pede ação fica, discreto,
+ * no centro inferior — longe dos indicadores dos cantos.
+ */
+.notice-layer {
+  position: absolute;
+  left: 50%;
+  bottom: var(--space-2);
+  transform: translateX(-50%);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  width: min(36rem, calc(100% - 2 * var(--space-4)));
+  pointer-events: none;
+}
+
 .notice {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
   margin: 0;
-  padding: var(--space-2) var(--space-4);
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
-  color: var(--muted);
+  padding: var(--space-1) var(--space-3);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.35);
+  color: var(--text);
   font-size: var(--font-small);
+  line-height: 1.45;
+  animation: notice-in 160ms ease-out;
+}
+
+/* Quem pede ação se distingue pela borda, não por gritar maior. */
+.notice-action {
+  border-left: 3px solid var(--accent);
+}
+
+.notice-dismiss {
+  background: none;
+  border: none;
+  color: var(--muted);
+  font-size: var(--font-key);
+  line-height: 1;
+  padding: 0 var(--space-1);
+}
+
+.notice-dismiss:hover {
+  color: var(--text);
+  border-color: transparent;
+}
+
+@keyframes notice-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 .search {
@@ -512,6 +570,7 @@ button.link {
 }
 
 .main {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -570,11 +629,6 @@ button.link {
   padding: var(--space-1) var(--space-2);
 }
 
-.fit-warning {
-  color: var(--muted);
-  font-size: var(--font-small);
-}
-
 .edit-box {
   padding: var(--space-3) var(--space-4);
   background: var(--surface);
@@ -618,6 +672,14 @@ button.link {
   font-size: 1.5rem;
   color: var(--accent);
   line-height: 1.15;
+}
+
+.tone-indicator strong.not-a-note {
+  font-size: var(--font-small);
+  font-weight: 600;
+  color: var(--muted);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 .tone-indicator span {
@@ -714,7 +776,8 @@ button.link {
     transform: none;
   }
 
-  .tone-indicator {
+  .tone-indicator,
+  .notice {
     animation: none;
   }
 }
@@ -797,10 +860,6 @@ button.link {
   padding-top: 4.5rem;
   padding-bottom: 3rem;
 }
-.storage-warning {
-  color: var(--text);
-  border-bottom: 2px solid var(--danger);
-}
 .skipped-list {
   color: var(--muted);
   font-size: var(--font-small);
@@ -856,6 +915,7 @@ button.link {
 .song-remove,
 .toolbar button,
 .notice button.link,
+.notice-dismiss,
 .skipped-list button.link {
   min-width: 44px;
   min-height: 44px;

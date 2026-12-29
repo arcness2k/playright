@@ -7,6 +7,7 @@ import {
   type ChangeEvent,
 } from "react";
 import { EditBox } from "./components/EditBox";
+import { NoticeLayer } from "./components/NoticeLayer";
 import { FirstRun } from "./components/FirstRun";
 import { Sidebar } from "./components/Sidebar";
 import { Stage } from "./components/Stage";
@@ -47,7 +48,7 @@ export default function App() {
     current,
     currentId,
     setCurrentId,
-    notice,
+    notices,
     setNotice,
     pushNotice,
     dismissNotice,
@@ -165,6 +166,7 @@ export default function App() {
       if (!opened)
         pushNotice(
           "O navegador bloqueou a aba de busca. Permita pop-ups deste endereço e tente de novo.",
+          { persistent: true },
         );
     },
     [current, pushNotice],
@@ -437,6 +439,7 @@ export default function App() {
     URL.revokeObjectURL(url);
     pushNotice(
       `Backup exportado com ${songs.length} ${songs.length === 1 ? "cifra" : "cifras"}, setlist e preparações. Guarde o arquivo onde você guarda o que importa.`,
+      { summary: true },
     );
   }, [
     songs,
@@ -550,7 +553,6 @@ export default function App() {
           fontSize={layout.fontSize}
           columns={layout.columns}
           pageCount={pageCount}
-          autoPaginated={layout.autoPaginated}
           stageMode={stageMode}
           onChangeTone={changeTone}
           onChangeCapo={changeCapo}
@@ -566,51 +568,7 @@ export default function App() {
           onDownload={downloadTransposed}
           onToggleStageMode={() => setStageMode((on) => !on)}
           onToggleFullscreen={toggleFullscreen}
-          layoutWarning={
-            current && pageCount >= 10
-              ? `${pageCount} telas para esta música é sinal de ajuste herdado (fonte/espaçamento), não da cifra.`
-              : null
-          }
-          onResetDisplay={() => updateCurrentDisplay({ ...DEFAULT_DISPLAY })}
         />
-
-        {storageWarning && (
-          <p className="notice storage-warning" role="alert">
-            Não consegui guardar neste computador — o armazenamento pode estar
-            cheio ou bloqueado. O que você fez continua na tela, mas pode não
-            sobreviver ao fechar.{" "}
-            <button type="button" className="link" onClick={exportBackup}>
-              Exportar backup agora
-            </button>{" "}
-            <button
-              type="button"
-              className="link"
-              onClick={dismissStorageWarning}
-            >
-              Entendi
-            </button>
-          </p>
-        )}
-        {notice && (
-          <p className="notice" role="status">
-            {notice.text}{" "}
-            {notice.actionLabel && notice.onAction && (
-              <button
-                type="button"
-                className="link"
-                onClick={() => {
-                  notice.onAction?.();
-                  dismissNotice();
-                }}
-              >
-                {notice.actionLabel}
-              </button>
-            )}{" "}
-            <button type="button" className="link" onClick={dismissNotice}>
-              Entendi
-            </button>
-          </p>
-        )}
 
         {editOpen && current && (
           <EditBox
@@ -656,6 +614,21 @@ export default function App() {
               ? () => void linkedFolder.linkFolder()
               : null
           }
+        />
+
+        {/* Aviso é camada flutuante: nunca empurra nem cobre a cifra. */}
+        <NoticeLayer
+          notices={notices}
+          onDismiss={dismissNotice}
+          storageWarning={storageWarning}
+          onExportBackup={exportBackup}
+          onDismissStorageWarning={dismissStorageWarning}
+          layoutWarning={
+            current && pageCount >= 10
+              ? `${pageCount} telas para esta música é sinal de ajuste herdado (fonte/espaçamento), não da cifra.`
+              : null
+          }
+          onResetDisplay={() => updateCurrentDisplay({ ...DEFAULT_DISPLAY })}
         />
       </main>
     </div>

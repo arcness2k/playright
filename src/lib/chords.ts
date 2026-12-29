@@ -237,6 +237,43 @@ export function describeTone(tone: number): string {
   return `${amount} ${unit} ${direction} do original`;
 }
 
+/**
+ * Indicador do canto do palco: só nota/forma compacta, no tamanho de
+ * sempre. Frase explicativa ("tom original da cifra", "2 semitons
+ * acima") mora na barra de preparação, uma vez — texto longo em
+ * tamanho de nota disputa com a cifra e perde o sentido.
+ * Sem "Tom:" declarado, o app não inventa nota: mostra "original"
+ * (pequeno, não é nota) ou o deslocamento "+2"/"-3", e o capo abaixo.
+ */
+export interface CompactToneLabel {
+  primary: string;
+  /** "original" não é nota: entra pequeno, sem fingir destaque. */
+  primaryIsNote: boolean;
+  secondary: string;
+}
+
+export function compactToneLabel(
+  keys: KeyContext | null,
+  tone: number,
+  capo: number,
+): CompactToneLabel {
+  if (keys?.current) {
+    return {
+      primary: keys.current,
+      primaryIsNote: true,
+      secondary:
+        capo > 0
+          ? `capo ${capo}${keys.shape ? ` · forma de ${keys.shape}` : ""}`
+          : "sem capo",
+    };
+  }
+  return {
+    primary: tone === 0 ? "original" : `${tone > 0 ? "+" : ""}${tone}`,
+    primaryIsNote: tone !== 0,
+    secondary: capo > 0 ? `capo ${capo}` : "sem capo",
+  };
+}
+
 /** Limite da transposição pelos controles: além de 11, é outro tom. */
 export const TONE_LIMIT = 11;
 

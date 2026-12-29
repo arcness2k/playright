@@ -1,6 +1,6 @@
 import type { RefObject } from "react";
 import {
-  describeTone,
+  compactToneLabel,
   isChord,
   isChordLine,
   isSectionLine,
@@ -73,6 +73,11 @@ export function Stage({
   onOpenText,
   onLinkFolder,
 }: StageProps) {
+  // Canto do palco: só nota/forma compacta. A frase que explica
+  // mora na barra de preparação, uma vez.
+  const toneLabel = current
+    ? compactToneLabel(keys, current.tone, current.capo)
+    : null;
   return (
     <section
       ref={stageRef}
@@ -81,18 +86,18 @@ export function Stage({
     >
       {current ? (
         <>
-          <div
-            className="tone-indicator"
-            key={`${current.tone}-${current.capo}`}
-            aria-live="polite"
-          >
-            <strong>{keys?.current ?? describeTone(current.tone)}</strong>
-            <span>
-              {current.capo > 0
-                ? `capo ${current.capo}${keys?.shape ? ` · forma de ${keys.shape}` : ""}`
-                : "sem capo"}
-            </span>
-          </div>
+          {toneLabel && (
+            <div
+              className="tone-indicator"
+              key={`${current.tone}-${current.capo}`}
+              aria-live="polite"
+            >
+              <strong className={toneLabel.primaryIsNote ? "" : "not-a-note"}>
+                {toneLabel.primary}
+              </strong>
+              <span>{toneLabel.secondary}</span>
+            </div>
+          )}
           <div
             className="sheet"
             style={{

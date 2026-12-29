@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { clampTone, describeTone, keyContext } from "../chords";
+import {
+  clampTone,
+  compactToneLabel,
+  describeTone,
+  keyContext,
+} from "../chords";
 import {
   applyManualFontSize,
   DEFAULT_DISPLAY,
@@ -46,6 +51,37 @@ describe("contexto do tom", () => {
     expect(describeTone(1)).toBe("1 semitom acima do original");
     expect(describeTone(2)).toBe("2 semitons acima do original");
     expect(describeTone(-3)).toBe("3 semitons abaixo do original");
+  });
+
+  it("canto do palco é compacto: nota, forma ou deslocamento, nunca frase", () => {
+    // Com Tom: declarado, a nota que soa e a forma da mão.
+    expect(compactToneLabel(keyContext(text, 0, 0), 0, 0)).toEqual({
+      primary: "G",
+      primaryIsNote: true,
+      secondary: "sem capo",
+    });
+    expect(compactToneLabel(keyContext(text, 2, 2), 2, 2)).toEqual({
+      primary: "A",
+      primaryIsNote: true,
+      secondary: "capo 2 · forma de G",
+    });
+    // Sem Tom: declarado, nada de frase em tamanho de nota:
+    // "original" pequeno, ou o deslocamento curto.
+    const semTom = keyContext("G  D\n  Letra", 0, 0);
+    expect(compactToneLabel(semTom, 0, 0)).toEqual({
+      primary: "original",
+      primaryIsNote: false,
+      secondary: "sem capo",
+    });
+    expect(compactToneLabel(semTom, 0, 3).secondary).toBe("capo 3");
+    expect(compactToneLabel(keyContext("G  D\n  Letra", 2, 1), 2, 1)).toEqual({
+      primary: "+2",
+      primaryIsNote: true,
+      secondary: "capo 1",
+    });
+    expect(
+      compactToneLabel(keyContext("G  D\n  Letra", -3, 0), -3, 0).primary,
+    ).toBe("-3");
   });
 
   it("limita a transposição dos controles", () => {
