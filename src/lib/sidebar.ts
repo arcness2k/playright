@@ -1,3 +1,11 @@
+import {
+  parseStored,
+  quarantineStored,
+  readStoredRaw,
+  removeStored,
+  writeStored,
+} from "./storage";
+
 /**
  * Lateral recolhível: expandida é preparação (biblioteca, setlist,
  * busca); recolhida vira um trilho fino com os números do setlist,
@@ -16,29 +24,32 @@ export function sanitizeSidebarCollapsed(value: unknown): boolean {
   return value === true;
 }
 
+/**
+ * Valor guardado que não é `true`/`false` é corrupção: vai para a
+ * quarentena e a lateral abre expandida. Ausência abre expandida
+ * sem aviso.
+ */
 export function loadSidebarCollapsed(): boolean {
-  try {
-    const raw = localStorage.getItem(SIDEBAR_KEY);
-    if (!raw) return false;
-    return sanitizeSidebarCollapsed(JSON.parse(raw) as unknown);
-  } catch {
+  const raw = readStoredRaw(SIDEBAR_KEY);
+  if (raw === null) return false;
+  const parsed = parseStored(raw);
+  if (!parsed.ok || typeof parsed.value !== "boolean") {
+    quarantineStored(
+      SIDEBAR_KEY,
+      raw,
+      "A preferência da lateral guardada estava corrompida e voltou ao padrão expandido",
+    );
     return false;
   }
+  return sanitizeSidebarCollapsed(parsed.value);
 }
 
-export function saveSidebarCollapsed(collapsed: boolean): void {
-  try {
-    localStorage.setItem(SIDEBAR_KEY, JSON.stringify(collapsed));
-  } catch {
-    // Sem persistência, a escolha vale só para esta sessão.
-  }
+/** `false` = não gravou; a escolha vale só para esta sessão. */
+export function saveSidebarCollapsed(collapsed: boolean): boolean {
+  return writeStored(SIDEBAR_KEY, JSON.stringify(collapsed));
 }
 
 /** Recomeçar do zero: lateral volta expandida, como na instalação. */
-export function clearSidebarCollapsed(): void {
-  try {
-    localStorage.removeItem(SIDEBAR_KEY);
-  } catch {
-    // Sem armazenamento, o estado em memória já foi limpo por quem chama.
-  }
+export function clearSidebarCollapsed(): boolean {
+  return removeStored(SIDEBAR_KEY);
 }

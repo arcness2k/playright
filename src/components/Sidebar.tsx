@@ -9,7 +9,12 @@ import {
 import { declaredKey } from "../lib/chords";
 import { setlistRailItems } from "../lib/setlist";
 import type { LinkedFolderState } from "../hooks/useLinkedFolder";
-import { guessTitleArtist, type Song } from "../lib/songs";
+import { guessTitleArtist, searchSongs, type Song } from "../lib/songs";
+import type { PlayRightBackup } from "../lib/backup";
+
+/** Versão visível: quem recebe o app sabe o que está usando. */
+export const APP_VERSION = "0.8.0";
+const MAX_PASTE_BYTES = 2_000_000;
 
 /** Meta da biblioteca em linguagem de músico, não código T:/C:. */
 function songMeta(song: Song): string {
@@ -64,6 +69,15 @@ interface SidebarProps {
   onImportFolderOnce: (fileList: FileList) => void;
   /** Recomeçar do zero: apaga tudo e volta à primeira abertura. */
   onResetAll: () => void;
+  ignoredPaths: string[];
+  onRestoreIgnoredPath: (path: string) => void;
+  onExportBackup: () => void;
+  onImportBackup: (backup: PlayRightBackup, mode: "merge" | "replace") => void;
+  parseBackupFile: (
+    text: string,
+  ) =>
+    | { ok: true; backup: PlayRightBackup; dropped: number }
+    | { ok: false; reason: string };
 }
 
 export function Sidebar({
@@ -99,19 +113,28 @@ export function Sidebar({
   onUnlinkFolder,
   onImportFolderOnce,
   onResetAll,
+  ignoredPaths,
+  onRestoreIgnoredPath,
+  onExportBackup,
+  onImportBackup,
+  parseBackupFile,
 }: SidebarProps) {
   // Menu de adicionar é estado da lateral; como ela nunca desmonta
   // (recolher é só trocar a forma), nada se perde ao recolher/expandir
   // nem ao entrar e sair do palco.
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [pendingBackup, setPendingBackup] = useState<{
+    backup: PlayRightBackup;
+    dropped: number;
+  } | null>(null);
+  const [backupError, setBackupError] = useState<string | null>(null);
+  const backupInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
   const folderSongCount = songs.filter(
     (song) => song.folderPath && !song.folderMissing,
   ).length;
-  const visibleSongs = songs.filter((song) =>
-    `${song.artist} ${song.title}`.toLowerCase().includes(search.toLowerCase()),
-  );
+  const visibleSongs = searchSongs(songs, search);
 
   const setlistSongs = setlist
     .map((id) => songs.find((song) => song.id === id))
@@ -136,6 +159,12 @@ export function Sidebar({
   const confirmPaste = () => {
     if (!pasteText.trim()) {
       setPasteError("Cole o texto da cifra antes de abrir.");
+      return;
+    }
+    if (new Blob([pasteText]).size > MAX_PASTE_BYTES) {
+      setPasteError(
+        "Texto colado acima de 2 MB. Cifra em texto não chega perto disso — confira se colou só a cifra.",
+      );
       return;
     }
     onOpenText(pasteText, "Cifra colada");
@@ -261,9 +290,104 @@ export function Sidebar({
                   : "Vincular pasta de cifras"}
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => {
+                setAddMenuOpen(false);
+                onExportBackup();
+              }}
+            >
+              Exportar backup da biblioteca
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAddMenuOpen(false);
+                backupInputRef.current?.click();
+              }}
+            >
+              Importar backup…
+            </button>
           </div>
         )}
       </div>
+      <input
+        ref={backupInputRef}
+        type="file"
+        accept=".json,application/json"
+        hidden
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (!file) return;
+          void file
+            .text()
+            .then((text) => {
+              const parsed = parseBackupFile(text);
+              if (parsed.ok) {
+                setBackupError(null);
+                setPendingBackup({
+                  backup: parsed.backup,
+                  dropped: parsed.dropped,
+                });
+              } else {
+                setPendingBackup(null);
+                setBackupError(parsed.reason);
+              }
+            })
+            .catch(() =>
+              setBackupError("Não consegui ler o arquivo de backup."),
+            );
+        }}
+      />
+      {backupError && (
+        <p className="error" role="alert">
+          {backupError}
+        </p>
+      )}
+      {pendingBackup && (
+        <div
+          className="backup-confirm"
+          role="group"
+          aria-label="Importar backup"
+        >
+          <p>
+            Backup com {pendingBackup.backup.songs.length}{" "}
+            {pendingBackup.backup.songs.length === 1 ? "cifra" : "cifras"} e
+            setlist de {pendingBackup.backup.setlist.length}
+            {pendingBackup.dropped > 0
+              ? ` (${pendingBackup.dropped} ${pendingBackup.dropped === 1 ? "item inválido ignorado" : "itens inválidos ignorados"})`
+              : ""}
+            . Mesclar não apaga nada daqui; substituir troca a biblioteca
+            inteira pelo backup.
+          </p>
+          <div className="reset-all-actions">
+            <button
+              type="button"
+              className="primary"
+              onClick={() => {
+                onImportBackup(pendingBackup.backup, "merge");
+                setPendingBackup(null);
+              }}
+            >
+              Mesclar sem apagar
+            </button>
+            <button
+              type="button"
+              className="danger"
+              onClick={() => {
+                onImportBackup(pendingBackup.backup, "replace");
+                setPendingBackup(null);
+              }}
+            >
+              Substituir tudo
+            </button>
+            <button type="button" onClick={() => setPendingBackup(null)}>
+              Cancelar
+            </button>
+          </div>
+        </div>
+      )}
       <input
         ref={folderInputRef}
         type="file"
@@ -284,10 +408,30 @@ export function Sidebar({
               ? `Pasta “${folder.name}” aguardando permissão de leitura.`
               : folder.status === "error"
                 ? `Não consegui ler a pasta “${folder.name}”${folder.errorReason ? `: ${folder.errorReason}` : ""}. A biblioteca continua como estava.`
-                : folder.status === "reading"
-                  ? `Lendo a pasta “${folder.name}”…`
-                  : `Pasta “${folder.name}” vinculada · ${folderSongCount} ${folderSongCount === 1 ? "cifra" : "cifras"}${folder.lastReadAt ? ` · lida às ${new Date(folder.lastReadAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}` : ""}${folder.skipped > 0 ? ` · ${folder.skipped} ${folder.skipped === 1 ? "ignorada" : "ignoradas"}` : ""}. Salve um .txt nela e volte aqui: entra sozinho.`}
+                : folder.status === "reading" || folder.status === "importing"
+                  ? `Lendo a pasta “${folder.name}”… ${folder.progress} ${folder.progress === 1 ? "arquivo lido" : "arquivos lidos"}.`
+                  : folder.status === "picking"
+                    ? `Escolha a pasta no seletor do navegador. A atual continua “${folder.name}”.`
+                    : `Pasta “${folder.name}” vinculada · ${folderSongCount} ${folderSongCount === 1 ? "cifra" : "cifras"}${folder.lastReadAt ? ` · lida em ${new Date(folder.lastReadAt).toLocaleDateString("pt-BR")} às ${new Date(folder.lastReadAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}` : ""}${folder.skipped > 0 ? ` · ${folder.skipped} ${folder.skipped === 1 ? "ignorada" : "ignoradas"}` : ""}${folder.sessionOnly ? " · vínculo só nesta sessão" : ""}. Salve um .txt nela e volte aqui: entra sozinho.`}
           </p>
+          {folder.skippedItems.length > 0 && (
+            <details className="skipped-list">
+              <summary>
+                Ver {folder.skippedItems.length}{" "}
+                {folder.skippedItems.length === 1
+                  ? "item ignorado"
+                  : "itens ignorados"}{" "}
+                e o motivo
+              </summary>
+              <ul>
+                {folder.skippedItems.map((item) => (
+                  <li key={`${item.path}-${item.reason}`}>
+                    {item.path} — {item.reason}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
           <div className="folder-actions">
             {folder.status === "needs-permission" ||
             folder.status === "error" ? (
@@ -308,6 +452,26 @@ export function Sidebar({
             </button>
           </div>
         </section>
+      )}
+      {!folder.name && folder.status === "importing" && (
+        <p className="folder-status" role="status">
+          Importando a pasta… {folder.progress}{" "}
+          {folder.progress === 1 ? "arquivo lido" : "arquivos lidos"}.
+        </p>
+      )}
+      {!folder.name && folder.skippedItems.length > 0 && (
+        <details className="skipped-list">
+          <summary>
+            Ver {folder.skippedItems.length} itens ignorados na importação
+          </summary>
+          <ul>
+            {folder.skippedItems.map((item) => (
+              <li key={`${item.path}-${item.reason}`}>
+                {item.path} — {item.reason}
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
       <input
         ref={fileInputRef}
@@ -339,9 +503,20 @@ export function Sidebar({
               {pasteError}
             </p>
           )}
-          <button type="button" className="primary" onClick={confirmPaste}>
-            Abrir cifra colada
-          </button>
+          <div className="edit-actions">
+            <button type="button" className="primary" onClick={confirmPaste}>
+              Abrir cifra colada
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPasteError(null);
+                onClosePaste();
+              }}
+            >
+              Cancelar
+            </button>
+          </div>
         </div>
       )}
       <section className="setlist" aria-label="Setlist do dia">
@@ -413,6 +588,12 @@ export function Sidebar({
         placeholder="Buscar na biblioteca…"
         aria-label="Buscar na biblioteca"
       />
+      {search.trim() && (
+        <p className="preview" role="status">
+          {visibleSongs.length} de {songs.length}{" "}
+          {songs.length === 1 ? "cifra" : "cifras"} na busca.
+        </p>
+      )}
       <ul className="library">
         {visibleSongs.map((song) => (
           <li key={song.id}>
@@ -490,6 +671,34 @@ export function Sidebar({
           </li>
         )}
       </ul>
+      {ignoredPaths.length > 0 && (
+        <details className="skipped-list">
+          <summary>
+            {ignoredPaths.length}{" "}
+            {ignoredPaths.length === 1
+              ? "arquivo ignorado da pasta"
+              : "arquivos ignorados da pasta"}
+          </summary>
+          <p className="preview">
+            Apagados da biblioteca de propósito: a pasta não traz de volta.
+            Desvincular a pasta limpa esta lista.
+          </p>
+          <ul>
+            {ignoredPaths.map((path) => (
+              <li key={path}>
+                {path}{" "}
+                <button
+                  type="button"
+                  className="link"
+                  onClick={() => onRestoreIgnoredPath(path)}
+                >
+                  Voltar a importar
+                </button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       {/* Recomeçar do zero é preparação rara e destrutiva: discreto no
           rodapé, com confirmação nomeando o que some. */}
       <div className="reset-all">
@@ -506,6 +715,9 @@ export function Sidebar({
               são apagados. Depois disso, o PlayRight abre como na primeira vez.
             </p>
             <div className="reset-all-actions">
+              <button type="button" onClick={onExportBackup}>
+                Exportar backup antes
+              </button>
               <button
                 type="button"
                 className="danger"
@@ -531,6 +743,12 @@ export function Sidebar({
           </button>
         )}
       </div>
+      <p className="privacy-note">
+        PlayRight {APP_VERSION}. Suas cifras e preferências ficam neste
+        computador; nada é enviado para servidor. A única saída é a busca que
+        você pedir (Ctrl+G/Ctrl+P), que envia artista e título da música aberta
+        ao Google ou ao YouTube.
+      </p>
       <p className="shortcuts">
         Ctrl+K/J tom · Alt+K/J capo · Ctrl+O abrir · Ctrl+Alt+O reabrir · Ctrl+G
         Google · Ctrl+P YouTube · Espaço próxima tela · Shift+Espaço volta ·

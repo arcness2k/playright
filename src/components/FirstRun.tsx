@@ -19,6 +19,8 @@ interface FirstRunProps {
   /** Já tentou uma pasta e ela não serviu: o botão pede outra. */
   retryFolder: boolean;
   busy: boolean;
+  /** Fase real: escolher no seletor não é "lendo". */
+  busyLabel: string | null;
   onChooseFolder: () => void;
   /** Sem vínculo contínuo: importar a pasta uma vez. */
   onImportFolderOnce: (fileList: FileList) => void;
@@ -30,6 +32,7 @@ export function FirstRun({
   message,
   retryFolder,
   busy,
+  busyLabel,
   onChooseFolder,
   onImportFolderOnce,
   onSkip,
@@ -48,7 +51,9 @@ export function FirstRun({
           <strong>.txt</strong>. O PlayRight lê a pasta e monta sua biblioteca:
           depois disso, salvar um .txt novo nela basta para a música entrar
           sozinha. Ele só lê a pasta, nunca escreve nela, e suas cifras e
-          preferências ficam neste computador.
+          preferências ficam neste computador. A única saída para a internet é a
+          busca que você pedir (Ctrl+G/Ctrl+P), que envia artista e título da
+          música aberta ao Google ou ao YouTube.
         </p>
         {message && (
           <p className="first-run-message" role="alert">
@@ -66,8 +71,8 @@ export function FirstRun({
                 : folderInputRef.current?.click()
             }
           >
-            {busy
-              ? "Lendo a pasta…"
+            {busy && busyLabel
+              ? busyLabel
               : retryFolder
                 ? "Escolher outra pasta"
                 : "Escolher pasta de cifras"}

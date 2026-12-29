@@ -34,6 +34,9 @@ interface ToolbarProps {
   onDownload: () => void;
   onToggleStageMode: () => void;
   onToggleFullscreen: () => void;
+  /** Paginação absurda de ajuste herdado: aviso e volta em um clique. */
+  layoutWarning: string | null;
+  onResetDisplay: () => void;
 }
 
 export function Toolbar({
@@ -54,6 +57,8 @@ export function Toolbar({
   onDownload,
   onToggleStageMode,
   onToggleFullscreen,
+  layoutWarning,
+  onResetDisplay,
 }: ToolbarProps) {
   return (
     <header className="toolbar">
@@ -184,7 +189,15 @@ export function Toolbar({
           />
           Caber na tela
         </label>
-        {autoPaginated && (
+        {layoutWarning && (
+          <span className="fit-warning" role="alert">
+            {layoutWarning}{" "}
+            <button type="button" className="link" onClick={onResetDisplay}>
+              Voltar a caber na tela
+            </button>
+          </span>
+        )}
+        {autoPaginated && !layoutWarning && (
           <span className="fit-warning">
             Não coube legível numa tela — Espaço avança.
           </span>

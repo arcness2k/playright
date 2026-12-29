@@ -53,6 +53,8 @@ interface StageProps {
   onOpenFilePicker: () => void;
   onPasteFromEmpty: () => void;
   onOpenText: (text: string, fallbackTitle: string) => void;
+  /** Sem pasta vinculada: convite no estado vazio, sem perseguir. */
+  onLinkFolder: (() => void) | null;
 }
 
 export function Stage({
@@ -69,6 +71,7 @@ export function Stage({
   onOpenFilePicker,
   onPasteFromEmpty,
   onOpenText,
+  onLinkFolder,
 }: StageProps) {
   return (
     <section
@@ -123,8 +126,9 @@ export function Stage({
         <div className="empty-stage">
           <h2>Nenhuma cifra aberta</h2>
           <p>
-            Abra um arquivo .txt ou cole o texto de uma cifra. O que você abrir
-            fica na biblioteca, com tom, capo e exibição lembrados.
+            Abra um arquivo .txt, cole o texto de uma cifra ou vincule a pasta
+            onde suas cifras ficam. O que você abrir fica na biblioteca, com
+            tom, capo e exibição lembrados.
           </p>
           <div className="empty-actions">
             <button
@@ -137,6 +141,11 @@ export function Stage({
             <button type="button" onClick={onPasteFromEmpty}>
               Colar cifra
             </button>
+            {onLinkFolder && (
+              <button type="button" onClick={onLinkFolder}>
+                Vincular pasta de cifras
+              </button>
+            )}
             {libraryEmpty && (
               <button
                 type="button"

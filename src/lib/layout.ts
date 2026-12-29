@@ -110,7 +110,7 @@ function columnsForFont(
 ): number {
   const feasible = widthFeasibleColumns(lines, fontSize, width);
   const capacityPerColumn = Math.max(
-    1,
+    MIN_LINES_PER_COLUMN,
     Math.floor(height / (fontSize * lineSpacing)),
   );
   const weight = totalWeight(lines, lineSpacing);
@@ -132,6 +132,9 @@ function columnsForFont(
  * inclusive na virada de tela. Linha em branco no fim da cifra não
  * cria tela vazia.
  */
+/** Capacidade mínima: medição quebrada não vira uma linha por tela. */
+export const MIN_LINES_PER_COLUMN = 6;
+
 export function flowPages(
   lines: string[],
   capacityPerColumn: number,
@@ -142,6 +145,8 @@ export function flowPages(
   while (trimmed.length > 0 && trimmed[trimmed.length - 1].trim() === "") {
     trimmed.pop();
   }
+  // Linha em branco no começo também não cria primeira tela vazia.
+  while (trimmed.length > 0 && trimmed[0].trim() === "") trimmed.shift();
   if (trimmed.length === 0) return [[[]]];
 
   const capacity = Math.max(1, capacityPerColumn);
@@ -189,7 +194,21 @@ export function backPage(page: number): number {
 
 /** Plano completo da tela: fonte, colunas e páginas já divididas. */
 export function planLayout(input: LayoutInput): LayoutPlan {
-  const { lines, width, height, lineSpacing, autoFit, manualFontSize } = input;
+  const { lines, autoFit } = input;
+  // Estado salvo ou medição fora de faixa não produz palco vazio:
+  // número inválido ou palco implausivelmente pequeno volta ao
+  // tamanho de notebook típico, e fonte/espaçamento são saneados
+  // aqui também, não só na leitura do armazenamento.
+  const width =
+    Number.isFinite(input.width) && input.width >= 240 ? input.width : 1000;
+  const height =
+    Number.isFinite(input.height) && input.height >= 160 ? input.height : 650;
+  const lineSpacing = Number.isFinite(input.lineSpacing)
+    ? Math.min(1.8, Math.max(1.05, input.lineSpacing))
+    : 1.35;
+  const manualFontSize = Number.isFinite(input.manualFontSize)
+    ? Math.min(MAX_FONT, Math.max(11, input.manualFontSize))
+    : 17;
 
   let fontSize: number;
   let maxColumns: number;
@@ -225,7 +244,7 @@ export function planLayout(input: LayoutInput): LayoutPlan {
   }
 
   const capacityPerColumn = Math.max(
-    1,
+    MIN_LINES_PER_COLUMN,
     Math.floor(height / (fontSize * lineSpacing)),
   );
   const pages = flowPages(lines, capacityPerColumn, maxColumns, lineSpacing);

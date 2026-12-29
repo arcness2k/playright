@@ -31,6 +31,8 @@ import {
   saveSidebarCollapsed,
 } from "./lib/sidebar";
 import { DEFAULT_DISPLAY } from "./lib/songs";
+import { decodeSongText } from "./lib/folder";
+import { parseBackup, serializeBackup } from "./lib/backup";
 
 /** Arquivo de cifra é texto: acima disso não é cifra, é engano. */
 const MAX_FILE_BYTES = 2_000_000;
@@ -47,7 +49,13 @@ export default function App() {
     setCurrentId,
     notice,
     setNotice,
-    updateCurrent,
+    pushNotice,
+    dismissNotice,
+    storageWarning,
+    dismissStorageWarning,
+    reportStorage,
+    ignoredPaths,
+    restoreIgnoredPath,
     updateCurrentDisplay,
     openText,
     removeSong,
@@ -59,12 +67,16 @@ export default function App() {
     moveSetlistItem,
     clearSetlist,
     stepInSetlist,
+    detachCurrentFromFolder,
+    saveEdit,
+    importBackup,
   } = useLibrary();
 
   const linkedFolder = useLinkedFolder({
     applyFolderScan,
     unlinkFolder,
     setNotice,
+    reportStorage,
   });
 
   // Primeira abertura de sistema cru: o retrato é tirado na primeira
@@ -91,6 +103,8 @@ export default function App() {
   const [pasteError, setPasteError] = useState<string | null>(null);
   const [editOpen, setEditOpen] = useState(false);
   const [editText, setEditText] = useState("");
+  const [editTitle, setEditTitle] = useState("");
+  const [editArtist, setEditArtist] = useState("");
   const [editError, setEditError] = useState<string | null>(null);
   const [stageMode, setStageMode] = useState(false);
   // Recolher fora do palco é escolha de quem usa e persiste; no palco o
@@ -114,7 +128,7 @@ export default function App() {
           );
           return;
         }
-        const text = await file.text();
+        const text = decodeSongText(await file.arrayBuffer());
         if (!text.trim()) {
           setFileError(`“${file.name}” está vazio. Nada foi aberto.`);
           return;
@@ -147,9 +161,13 @@ export default function App() {
         site === "google"
           ? `https://www.google.com/search?q=${query}`
           : `https://www.youtube.com/results?search_query=${query}`;
-      window.open(url, "_blank", "noopener,noreferrer");
+      const opened = window.open(url, "_blank", "noopener,noreferrer");
+      if (!opened)
+        pushNotice(
+          "O navegador bloqueou a aba de busca. Permita pop-ups deste endereço e tente de novo.",
+        );
     },
-    [current],
+    [current, pushNotice],
   );
 
   const openFilePicker = useCallback(() => {
@@ -180,7 +198,7 @@ export default function App() {
   const display = current?.display ?? DEFAULT_DISPLAY;
 
   // O sistema escolhe colunas, fonte e telas pelo texto e pelo palco.
-  const stageSize = useStageSize(stageRef);
+  const stageSize = useStageSize(stageRef, !showFirstRun);
   const layout = useMemo(
     () =>
       planLayout({
@@ -215,11 +233,16 @@ export default function App() {
   // tela ele não faz nada: voltar ao início sem avisar, tocando ao
   // vivo, é surpresa; quem quer voltar usa Shift+Espaço.
   const advanceScreen = useCallback(() => {
+    if (pageIndex >= pageCount - 1 && pageCount > 1) {
+      pushNotice("Última tela desta música.");
+      return;
+    }
     setPageIndex((page) => advancePage(page, pageCount));
-  }, [pageCount]);
+  }, [pageCount, pageIndex, pushNotice]);
   const backScreen = useCallback(() => {
+    if (pageIndex <= 0) return;
     setPageIndex((page) => backPage(page));
-  }, []);
+  }, [pageIndex]);
 
   // Expandir a partir do trilho no palco sai do palco: lateral
   // completa é preparação. Fora dele, recolher/expandir alterna e
@@ -228,29 +251,29 @@ export default function App() {
     if (stageMode) {
       setStageMode(false);
       setSidebarCollapsed(false);
-      saveSidebarCollapsed(false);
+      reportStorage(saveSidebarCollapsed(false));
     } else {
       setSidebarCollapsed((collapsed) => {
-        saveSidebarCollapsed(!collapsed);
+        reportStorage(saveSidebarCollapsed(!collapsed));
         return !collapsed;
       });
     }
-  }, [stageMode]);
+  }, [stageMode, reportStorage]);
 
   const completeFirstRun = useCallback(() => {
-    saveFirstRunStored(true);
+    reportStorage(saveFirstRunStored(true));
     setShowFirstRun(false);
     setFirstRunMessage(null);
     setFirstRunRetry(false);
     emptyFolderLinkedRef.current = false;
-  }, []);
+  }, [reportStorage]);
 
   // Quem já usava o app antes desta tela conclui sem ver nada: se um
   // dia apagar todas as músicas, a primeira abertura não volta.
   useEffect(() => {
     if (!showFirstRun && loadFirstRunStored() !== "done")
-      saveFirstRunStored(true);
-  }, [showFirstRun]);
+      reportStorage(saveFirstRunStored(true));
+  }, [showFirstRun, reportStorage]);
 
   // Salvou um .txt na pasta vazia e voltou: a música entrou sozinha
   // e a primeira abertura se conclui pelo fato, sem gesto a mais.
@@ -264,6 +287,7 @@ export default function App() {
     try {
       const outcome = await linkedFolder.linkFolder();
       if (outcome.status === "cancelled") return;
+      if (outcome.status === "empty-kept-previous") return;
       if (outcome.status === "error") {
         emptyFolderLinkedRef.current = false;
         setFirstRunRetry(true);
@@ -311,14 +335,12 @@ export default function App() {
   );
 
   const skipFirstRun = useCallback(async () => {
-    setNotice(null);
-    // Seguir sem pasta é sem pasta mesmo: desfaz o vínculo vazio.
-    if (emptyFolderLinkedRef.current) {
-      await linkedFolder.resetFolder();
-      unlinkFolder();
-    }
+    // Seguir sem pasta é sem pasta mesmo: desfaz vínculo vazio ou
+    // com erro que a tentativa tenha deixado.
+    await linkedFolder.resetFolder();
+    unlinkFolder();
     completeFirstRun();
-  }, [linkedFolder, unlinkFolder, completeFirstRun, setNotice]);
+  }, [linkedFolder, unlinkFolder, completeFirstRun]);
 
   /**
    * Recomeçar do zero: apaga biblioteca, setlist, pasta e
@@ -328,7 +350,7 @@ export default function App() {
   const resetAll = useCallback(async () => {
     await linkedFolder.resetFolder();
     resetLibrary();
-    clearSidebarCollapsed();
+    reportStorage(clearSidebarCollapsed());
     setSidebarCollapsed(false);
     setStageMode(false);
     setSearch("");
@@ -342,12 +364,12 @@ export default function App() {
     setConfirmRemoveId(null);
     setPageIndex(0);
     lastFileRef.current = null;
-    saveFirstRunStored(false);
+    reportStorage(saveFirstRunStored(false));
     setFirstRunMessage(null);
     setFirstRunRetry(false);
     emptyFolderLinkedRef.current = false;
     setShowFirstRun(true);
-  }, [linkedFolder, resetLibrary]);
+  }, [linkedFolder, resetLibrary, reportStorage]);
 
   // Na primeira abertura, atalho nenhum dispara por trás da tela.
   const noop = useCallback(() => {}, []);
@@ -388,9 +410,42 @@ export default function App() {
   };
 
   const toggleFullscreen = () => {
-    if (document.fullscreenElement) void document.exitFullscreen();
-    else void stageRef.current?.requestFullscreen();
+    const action = document.fullscreenElement
+      ? document.exitFullscreen()
+      : stageRef.current?.requestFullscreen();
+    void action?.catch(() =>
+      pushNotice(
+        "O navegador não deixou entrar em tela cheia agora. A cifra continua aqui, do mesmo jeito.",
+      ),
+    );
   };
+
+  const exportBackup = useCallback(() => {
+    const text = serializeBackup({
+      songs,
+      setlist,
+      theme: settings.theme,
+      ignoredPaths,
+      sidebarCollapsed,
+    });
+    const blob = new Blob([text], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `playright-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+    pushNotice(
+      `Backup exportado com ${songs.length} ${songs.length === 1 ? "cifra" : "cifras"}, setlist e preparações. Guarde o arquivo onde você guarda o que importa.`,
+    );
+  }, [
+    songs,
+    setlist,
+    settings.theme,
+    ignoredPaths,
+    sidebarCollapsed,
+    pushNotice,
+  ]);
 
   const confirmEdit = () => {
     if (!editText.trim()) {
@@ -399,7 +454,7 @@ export default function App() {
       );
       return;
     }
-    updateCurrent({ text: editText });
+    saveEdit(editText, editTitle, editArtist);
     setEditError(null);
     setEditOpen(false);
   };
@@ -411,6 +466,12 @@ export default function App() {
         message={firstRunMessage}
         retryFolder={firstRunRetry}
         busy={firstRunBusy}
+        busyLabel={
+          linkedFolder.folder.status === "reading" ||
+          linkedFolder.folder.status === "importing"
+            ? `Lendo a pasta… ${linkedFolder.folder.progress} ${linkedFolder.folder.progress === 1 ? "arquivo lido" : "arquivos lidos"}`
+            : null
+        }
         onChooseFolder={() => void chooseFirstRunFolder()}
         onImportFolderOnce={(fileList) => void importFirstRunFolder(fileList)}
         onSkip={() => void skipFirstRun()}
@@ -465,6 +526,17 @@ export default function App() {
           void linkedFolder.importFolderOnce(fileList)
         }
         onResetAll={() => void resetAll()}
+        ignoredPaths={ignoredPaths}
+        onRestoreIgnoredPath={restoreIgnoredPath}
+        onExportBackup={exportBackup}
+        onImportBackup={(backup, mode) => {
+          importBackup(backup, mode);
+          if (mode === "replace") {
+            setSidebarCollapsed(backup.sidebarCollapsed);
+            reportStorage(saveSidebarCollapsed(backup.sidebarCollapsed));
+          }
+        }}
+        parseBackupFile={parseBackup}
       />
 
       <main className="main">
@@ -485,6 +557,8 @@ export default function App() {
           onToggleEdit={() => {
             if (current) {
               setEditText(current.text);
+              setEditTitle(current.title);
+              setEditArtist(current.artist);
               setEditError(null);
               setEditOpen((open) => !open);
             }
@@ -492,16 +566,47 @@ export default function App() {
           onDownload={downloadTransposed}
           onToggleStageMode={() => setStageMode((on) => !on)}
           onToggleFullscreen={toggleFullscreen}
+          layoutWarning={
+            current && pageCount >= 10
+              ? `${pageCount} telas para esta música é sinal de ajuste herdado (fonte/espaçamento), não da cifra.`
+              : null
+          }
+          onResetDisplay={() => updateCurrentDisplay({ ...DEFAULT_DISPLAY })}
         />
 
-        {notice && (
-          <p className="notice" role="status">
-            {notice}{" "}
+        {storageWarning && (
+          <p className="notice storage-warning" role="alert">
+            Não consegui guardar neste computador — o armazenamento pode estar
+            cheio ou bloqueado. O que você fez continua na tela, mas pode não
+            sobreviver ao fechar.{" "}
+            <button type="button" className="link" onClick={exportBackup}>
+              Exportar backup agora
+            </button>{" "}
             <button
               type="button"
               className="link"
-              onClick={() => setNotice(null)}
+              onClick={dismissStorageWarning}
             >
+              Entendi
+            </button>
+          </p>
+        )}
+        {notice && (
+          <p className="notice" role="status">
+            {notice.text}{" "}
+            {notice.actionLabel && notice.onAction && (
+              <button
+                type="button"
+                className="link"
+                onClick={() => {
+                  notice.onAction?.();
+                  dismissNotice();
+                }}
+              >
+                {notice.actionLabel}
+              </button>
+            )}{" "}
+            <button type="button" className="link" onClick={dismissNotice}>
               Entendi
             </button>
           </p>
@@ -510,6 +615,12 @@ export default function App() {
         {editOpen && current && (
           <EditBox
             editText={editText}
+            editTitle={editTitle}
+            editArtist={editArtist}
+            fromFolder={current.folderPath !== null}
+            onEditTitleChange={setEditTitle}
+            onEditArtistChange={setEditArtist}
+            onDetachFromFolder={detachCurrentFromFolder}
             onEditTextChange={(text) => {
               setEditText(text);
               setEditError(null);
@@ -535,10 +646,16 @@ export default function App() {
           onPasteFromEmpty={() => {
             setStageMode(false);
             setSidebarCollapsed(false);
-            saveSidebarCollapsed(false);
+            reportStorage(saveSidebarCollapsed(false));
             setPasteOpen(true);
           }}
           onOpenText={openText}
+          onLinkFolder={
+            linkedFolder.folder.name === null &&
+            linkedFolder.folder.status !== "unsupported"
+              ? () => void linkedFolder.linkFolder()
+              : null
+          }
         />
       </main>
     </div>

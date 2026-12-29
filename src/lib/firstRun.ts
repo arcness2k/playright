@@ -1,3 +1,10 @@
+import {
+  parseStored,
+  quarantineStored,
+  readStoredRaw,
+  writeStored,
+} from "./storage";
+
 /**
  * Primeira abertura de sistema cru.
  *
@@ -26,22 +33,29 @@ export function sanitizeFirstRunStored(value: unknown): FirstRunStored {
   return null;
 }
 
+/**
+ * Marcador guardado que não é `true`/`false` é corrupção: vai para
+ * a quarentena e volta a ser ausência, resolvida pelo que existe.
+ * Ausência de verdade não gera aviso.
+ */
 export function loadFirstRunStored(): FirstRunStored {
-  try {
-    const raw = localStorage.getItem(FIRST_RUN_KEY);
-    if (!raw) return null;
-    return sanitizeFirstRunStored(JSON.parse(raw) as unknown);
-  } catch {
+  const raw = readStoredRaw(FIRST_RUN_KEY);
+  if (raw === null) return null;
+  const parsed = parseStored(raw);
+  if (!parsed.ok || typeof parsed.value !== "boolean") {
+    quarantineStored(
+      FIRST_RUN_KEY,
+      raw,
+      "O marcador da primeira abertura guardado estava corrompido",
+    );
     return null;
   }
+  return sanitizeFirstRunStored(parsed.value);
 }
 
-export function saveFirstRunStored(done: boolean): void {
-  try {
-    localStorage.setItem(FIRST_RUN_KEY, JSON.stringify(done));
-  } catch {
-    // Sem persistência, a tela vale só para esta sessão.
-  }
+/** `false` = não gravou; a tela vale só para esta sessão. */
+export function saveFirstRunStored(done: boolean): boolean {
+  return writeStored(FIRST_RUN_KEY, JSON.stringify(done));
 }
 
 export interface FirstRunSituation {
@@ -133,15 +147,13 @@ export function detectExistingConfig(snapshot: StoredConfigSnapshot): boolean {
  * é o retrato de como a instalação foi encontrada.
  */
 export function loadExistingConfig(): boolean {
-  try {
-    return detectExistingConfig({
-      settingsRaw: localStorage.getItem("playright-settings-v1"),
-      sidebarRaw: localStorage.getItem("playright-sidebar-v1"),
-      setlistRaw: localStorage.getItem("playright-setlist-v1"),
-      lastSongId: localStorage.getItem("playright-last-song-v1"),
-      ignoredPathsRaw: localStorage.getItem("playright-folder-ignored-v1"),
-    });
-  } catch {
-    return false;
-  }
+  // Só retrato, sem quarentena: quem responde por cada dado
+  // corrompido é o carregador dono da chave.
+  return detectExistingConfig({
+    settingsRaw: readStoredRaw("playright-settings-v1"),
+    sidebarRaw: readStoredRaw("playright-sidebar-v1"),
+    setlistRaw: readStoredRaw("playright-setlist-v1"),
+    lastSongId: readStoredRaw("playright-last-song-v1"),
+    ignoredPathsRaw: readStoredRaw("playright-folder-ignored-v1"),
+  });
 }

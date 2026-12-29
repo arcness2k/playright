@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { mergeBackup, type PlayRightBackup } from "../lib/backup";
 import { clampTone } from "../lib/chords";
 import {
   reconcileFolder,
@@ -24,6 +25,7 @@ import {
   clearLibraryStorage,
   DEFAULT_SETTINGS,
   findExistingSong,
+  guessTitleArtist,
   loadLastSongId,
   loadSettings,
   loadSongs,
@@ -36,172 +38,348 @@ import {
   type Song,
   type SongDisplay,
 } from "../lib/songs";
+import { takeQuarantineNotices } from "../lib/storage";
 
 /**
- * Estado da biblioteca, do setlist e do tema, com persistência.
- * A tela só desenha e chama; quem guarda e lembra é este hook.
- * Fonte/caber/espaçamento moram na música, não aqui.
+ * Biblioteca, setlist e tema, com persistência. Guardar nunca falha
+ * em silêncio: escrita devolve sucesso/falha e a falha vira aviso
+ * único e persistente, com saída prática (exportar backup), sem
+ * repetir a cada tecla. Avisos formam fila simples: nenhum
+ * sobrescreve o outro.
  */
+export interface AppNotice {
+  id: number;
+  text: string;
+  actionLabel?: string;
+  onAction?: () => void;
+}
+let noticeSeq = 0;
+
 export function useLibrary() {
-  const [songs, setSongs] = useState<Song[]>(() => loadSongs());
-  const [settings, setSettings] = useState<Settings>(() => loadSettings());
-  const [setlist, setSetlist] = useState<Setlist>(() =>
-    loadSetlist(new Set(loadSongs().map((song) => song.id))),
-  );
-  // Reabre onde parou: a última música, já na configuração lembrada dela.
-  const [currentId, setCurrentId] = useState<string | null>(() => {
+  const [initial] = useState(() => {
+    const songs = loadSongs();
+    const settings = loadSettings();
+    const setlist = loadSetlist(new Set(songs.map((s) => s.id)));
     const lastId = loadLastSongId();
-    return lastId && loadSongs().some((song) => song.id === lastId)
-      ? lastId
-      : null;
+    const ignoredPaths = loadIgnoredPaths();
+    return {
+      songs,
+      settings,
+      setlist,
+      ignoredPaths,
+      currentId: lastId && songs.some((s) => s.id === lastId) ? lastId : null,
+      quarantineNotices: takeQuarantineNotices(),
+    };
   });
-  const [notice, setNotice] = useState<string | null>(null);
-  // Caminhos da pasta apagados da biblioteca de propósito.
-  const ignoredPathsRef = useRef<Set<string>>(loadIgnoredPaths());
+  const [songs, setSongs] = useState<Song[]>(initial.songs);
+  const [settings, setSettings] = useState<Settings>(initial.settings);
+  const [setlist, setSetlist] = useState<Setlist>(initial.setlist);
+  const [currentId, setCurrentId] = useState<string | null>(initial.currentId);
+  const [ignoredPaths, setIgnoredPaths] = useState<string[]>([
+    ...initial.ignoredPaths,
+  ]);
+  const [notices, setNotices] = useState<AppNotice[]>(() =>
+    initial.quarantineNotices.map((text) => ({ id: ++noticeSeq, text })),
+  );
+  const [storageWarning, setStorageWarning] = useState(false);
+  const songsRef = useRef(songs);
+  songsRef.current = songs;
+  const setlistRef = useRef(setlist);
+  setlistRef.current = setlist;
+  const ignoredRef = useRef(new Set(initial.ignoredPaths));
+  const suppressSongsSaveRef = useRef(false);
+  const current = songs.find((s) => s.id === currentId) ?? null;
+  const notice = notices[0] ?? null;
 
-  const current = songs.find((song) => song.id === currentId) ?? null;
+  const pushNotice = useCallback(
+    (text: string, action?: { label: string; onAction: () => void }) => {
+      setNotices((prev) =>
+        prev.some((n) => n.text === text)
+          ? prev
+          : [
+              ...prev,
+              {
+                id: ++noticeSeq,
+                text,
+                actionLabel: action?.label,
+                onAction: action?.onAction,
+              },
+            ],
+      );
+    },
+    [],
+  );
+  const setNotice = useCallback(
+    (text: string | null) => {
+      if (text) pushNotice(text);
+      else setNotices((prev) => prev.slice(1));
+    },
+    [pushNotice],
+  );
+  const dismissNotice = useCallback(
+    () => setNotices((prev) => prev.slice(1)),
+    [],
+  );
+  const reportStorage = useCallback((ok: boolean) => {
+    if (!ok) setStorageWarning(true);
+  }, []);
 
-  useEffect(() => saveSongs(songs), [songs]);
-  useEffect(() => saveSettings(settings), [settings]);
-  useEffect(() => saveSetlist(setlist), [setlist]);
-  useEffect(() => saveLastSongId(currentId), [currentId]);
+  // Biblioteca grava com respiro: arrastar a fonte não serializa tudo
+  // a cada pixel; esconder/fechar a aba descarrega o pendente.
+  const pendingSongsRef = useRef<Song[] | null>(null);
+  const flushSongs = useCallback(() => {
+    const pending = pendingSongsRef.current;
+    if (!pending) return;
+    pendingSongsRef.current = null;
+    setStorageWarning(!saveSongs(pending));
+  }, []);
+  const firstSongs = useRef(true);
+  useEffect(() => {
+    if (firstSongs.current) {
+      firstSongs.current = false;
+      return;
+    }
+    if (suppressSongsSaveRef.current) {
+      suppressSongsSaveRef.current = false;
+      pendingSongsRef.current = null;
+      return;
+    }
+    pendingSongsRef.current = songs;
+    const timer = window.setTimeout(flushSongs, 400);
+    return () => window.clearTimeout(timer);
+  }, [songs, flushSongs]);
+  useEffect(() => {
+    const onVis = () => {
+      if (document.visibilityState === "hidden") flushSongs();
+    };
+    window.addEventListener("beforeunload", flushSongs);
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      window.removeEventListener("beforeunload", flushSongs);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [flushSongs]);
+
+  const firstSettings = useRef(true);
   useEffect(() => {
     document.documentElement.dataset.theme = settings.theme;
-  }, [settings.theme]);
+    if (firstSettings.current) {
+      firstSettings.current = false;
+      return;
+    }
+    reportStorage(saveSettings(settings));
+  }, [settings, reportStorage]);
+  const firstSetlist = useRef(true);
+  useEffect(() => {
+    if (firstSetlist.current) {
+      firstSetlist.current = false;
+      return;
+    }
+    reportStorage(saveSetlist(setlist));
+  }, [setlist, reportStorage]);
+  const firstLast = useRef(true);
+  useEffect(() => {
+    if (firstLast.current) {
+      firstLast.current = false;
+      return;
+    }
+    reportStorage(saveLastSongId(currentId));
+  }, [currentId, reportStorage]);
 
+  const saveIgnored = useCallback(
+    (paths: ReadonlySet<string>) => {
+      ignoredRef.current = new Set(paths);
+      setIgnoredPaths([...paths]);
+      reportStorage(saveIgnoredPaths(paths));
+    },
+    [reportStorage],
+  );
   const updateCurrent = useCallback(
     (patch: Partial<Song>) => {
-      if (currentId) {
-        setSongs((previous) => updateSong(previous, currentId, patch));
-      }
+      if (currentId) setSongs((prev) => updateSong(prev, currentId, patch));
     },
     [currentId],
   );
-
-  /** Ajuste de exibição é da música aberta, e só dela. Sem botão salvar. */
   const updateCurrentDisplay = useCallback(
     (display: SongDisplay) => updateCurrent({ display }),
     [updateCurrent],
   );
-
   const openText = useCallback(
     (text: string, fallbackTitle: string) => {
-      // Mesma cifra de novo abre a salva, com a configuração lembrada.
-      const existing = findExistingSong(songs, text);
+      const existing = findExistingSong(songsRef.current, text);
       if (existing) {
         setCurrentId(existing.id);
-        setNotice(
+        pushNotice(
           `“${existing.title}” já estava na biblioteca. Abri a salva, do jeito que você deixou.`,
         );
         return;
       }
       const song = newSong(text, fallbackTitle);
-      setSongs((previous) => [song, ...previous]);
+      setSongs((prev) => [song, ...prev]);
       setCurrentId(song.id);
-      setNotice(null);
     },
-    [songs],
+    [pushNotice],
   );
-
   const removeSong = useCallback(
     (id: string) => {
-      // Apagar música da pasta é decisão de quem usa: a próxima leitura não
-      // ressuscita o arquivo. Desvincular a pasta limpa essa lista.
-      const song = songs.find((item) => item.id === id);
+      const song = songsRef.current.find((s) => s.id === id);
       if (song?.folderPath) {
-        ignoredPathsRef.current.add(song.folderPath);
-        saveIgnoredPaths(ignoredPathsRef.current);
+        const next = new Set(ignoredRef.current);
+        next.add(song.folderPath);
+        saveIgnored(next);
       }
-      setSongs((previous) => previous.filter((item) => item.id !== id));
-      // Música apagada sai do setlist junto, sem deixar buraco.
-      setSetlist((previous) => removeFromSetlist(previous, id));
+      setSongs((prev) => prev.filter((s) => s.id !== id));
+      setSetlist((prev) => removeFromSetlist(prev, id));
       if (currentId === id) setCurrentId(null);
     },
-    [currentId, songs],
+    [currentId, saveIgnored],
   );
-
-  /**
-   * Aplica uma leitura da pasta vinculada à biblioteca. Resumo só
-   * quando algo mudou; leitura sem mudança é silêncio. Devolve a
-   * mensagem para quem chamou decidir o aviso de primeira vez.
-   */
+  const restoreIgnoredPath = useCallback(
+    (path: string) => {
+      const next = new Set(ignoredRef.current);
+      next.delete(path);
+      saveIgnored(next);
+      pushNotice(
+        `“${path}” volta a entrar na próxima leitura da pasta. “Atualizar agora” traz já.`,
+      );
+    },
+    [pushNotice, saveIgnored],
+  );
   const applyFolderScan = useCallback(
     (scan: FolderScan, options: { resetSource?: boolean } = {}) => {
-      const result = reconcileFolder(songs, scan, {
-        ignoredPaths: ignoredPathsRef.current,
+      const result = reconcileFolder(songsRef.current, scan, {
+        ignoredPaths: ignoredRef.current,
         resetSource: options.resetSource,
       });
-      if (result.songs !== songs) setSongs(result.songs);
-      if (result.message) setNotice(result.message);
+      if (result.songs !== songsRef.current) setSongs(result.songs);
+      if (result.message) pushNotice(result.message);
       return result.message;
     },
-    [songs],
+    [pushNotice],
   );
-
-  /** Desvincular não apaga música: elas voltam a ser manuais. */
   const unlinkFolder = useCallback(() => {
-    ignoredPathsRef.current = new Set();
-    saveIgnoredPaths(ignoredPathsRef.current);
-    setSongs((previous) => unlinkFolderSongs(previous));
-  }, []);
-
+    saveIgnored(new Set());
+    setSongs((prev) => unlinkFolderSongs(prev));
+  }, [saveIgnored]);
+  const detachCurrentFromFolder = useCallback(() => {
+    const song = songsRef.current.find((s) => s.id === currentId);
+    if (!song?.folderPath) return;
+    const next = new Set(ignoredRef.current);
+    next.add(song.folderPath);
+    saveIgnored(next);
+    updateCurrent({ folderPath: null, folderMissing: false });
+    pushNotice(
+      `“${song.title}” agora é manual: editar aqui não é mais substituído pela pasta. O arquivo “${song.folderPath}” não volta sozinho — desfazer fica na lista de ignorados.`,
+    );
+  }, [currentId, pushNotice, saveIgnored, updateCurrent]);
+  const saveEdit = useCallback(
+    (text: string, title: string, artist: string) => {
+      const song = songsRef.current.find((s) => s.id === currentId);
+      if (!song) return;
+      if (song.folderPath) {
+        updateCurrent({ text });
+        return;
+      }
+      const guessed = guessTitleArtist(text, song.title);
+      updateCurrent({
+        text,
+        title: title.trim() || guessed.title,
+        artist: artist.trim() || guessed.artist,
+      });
+    },
+    [currentId, updateCurrent],
+  );
   const changeTone = useCallback(
     (delta: number) => {
-      if (current) updateCurrent({ tone: clampTone(current.tone + delta) });
+      if (!current) return;
+      const next = clampTone(current.tone + delta);
+      if (next === current.tone)
+        pushNotice(
+          delta > 0 ? "Tom no limite de subida." : "Tom no limite de descida.",
+        );
+      else updateCurrent({ tone: next });
     },
-    [current, updateCurrent],
+    [current, pushNotice, updateCurrent],
   );
-
   const changeCapo = useCallback(
     (delta: number) => {
-      if (current) {
-        updateCurrent({
-          capo: Math.min(11, Math.max(0, current.capo + delta)),
-        });
-      }
+      if (!current) return;
+      const next = Math.min(11, Math.max(0, current.capo + delta));
+      if (next === current.capo)
+        pushNotice(delta > 0 ? "Capo na última casa." : "Capo já está fora.");
+      else updateCurrent({ capo: next });
     },
-    [current, updateCurrent],
+    [current, pushNotice, updateCurrent],
   );
-
-  const toggleSetlist = useCallback((id: string) => {
-    setSetlist((previous) => toggleInSetlist(previous, id));
-  }, []);
-
-  const moveSetlistItem = useCallback((id: string, delta: number) => {
-    setSetlist((previous) => moveInSetlist(previous, id, delta));
-  }, []);
-
-  const clearSetlist = useCallback(() => setSetlist([]), []);
-
-  /**
-   * Trocar de música no setlist é gesto próprio (PageDown/PageUp),
-   * nunca efeito colateral do Espaço. Nas pontas, para.
-   */
+  const toggleSetlist = useCallback(
+    (id: string) => setSetlist((prev) => toggleInSetlist(prev, id)),
+    [],
+  );
+  const moveSetlistItem = useCallback(
+    (id: string, delta: number) =>
+      setSetlist((prev) => moveInSetlist(prev, id, delta)),
+    [],
+  );
+  const clearSetlist = useCallback(() => {
+    const cleared = setlistRef.current;
+    if (cleared.length === 0) return;
+    setSetlist([]);
+    pushNotice("Setlist limpo. As músicas continuam na biblioteca.", {
+      label: "Desfazer",
+      onAction: () => setSetlist(cleared),
+    });
+  }, [pushNotice]);
   const stepInSetlist = useCallback(
     (delta: number) => {
       const target = neighborInSetlist(setlist, currentId, delta);
       if (target) setCurrentId(target);
+      else if (setlist.length > 0 && currentId && setlist.includes(currentId))
+        pushNotice(delta > 0 ? "Última do setlist." : "Primeira do setlist.");
     },
-    [setlist, currentId],
+    [setlist, currentId, pushNotice],
   );
-
-  /**
-   * Recomeçar do zero, como outra pessoa abrindo pela primeira vez:
-   * biblioteca, setlist, tema e caminhos ignorados somem. A pasta
-   * vinculada é esquecida por quem chama (useLinkedFolder), e os
-   * arquivos .txt dela nunca são tocados.
-   */
+  const importBackup = useCallback(
+    (backup: PlayRightBackup, mode: "merge" | "replace") => {
+      const result = mergeBackup(
+        {
+          songs: songsRef.current,
+          setlist: setlistRef.current,
+          ignoredPaths: ignoredRef.current,
+        },
+        backup,
+        mode,
+      );
+      setSongs(result.songs);
+      setSetlist(result.setlist);
+      saveIgnored(new Set(result.ignoredPaths));
+      if (mode === "replace") {
+        setSettings({ theme: backup.theme });
+        setCurrentId((prev) =>
+          prev && result.songs.some((s) => s.id === prev) ? prev : null,
+        );
+      }
+      pushNotice(
+        mode === "replace"
+          ? `Backup restaurado: ${result.songs.length} ${result.songs.length === 1 ? "cifra" : "cifras"} na biblioteca.`
+          : `Backup mesclado sem apagar nada: ${result.added} ${result.added === 1 ? "cifra nova" : "cifras novas"}, ${result.updated} ${result.updated === 1 ? "atualizada" : "atualizadas"}.`,
+      );
+    },
+    [pushNotice, saveIgnored],
+  );
   const resetLibrary = useCallback(() => {
-    ignoredPathsRef.current = new Set();
-    clearLibraryStorage();
-    clearSetlistStorage();
-    clearFolderStorage();
+    suppressSongsSaveRef.current = true;
+    pendingSongsRef.current = null;
+    ignoredRef.current = new Set();
+    reportStorage(
+      clearLibraryStorage() && clearSetlistStorage() && clearFolderStorage(),
+    );
     setSongs([]);
     setSetlist([]);
     setSettings({ ...DEFAULT_SETTINGS });
     setCurrentId(null);
-    setNotice(null);
-  }, []);
+    setIgnoredPaths([]);
+    setNotices([]);
+  }, [reportStorage]);
 
   return {
     resetLibrary,
@@ -214,17 +392,28 @@ export function useLibrary() {
     setCurrentId,
     notice,
     setNotice,
+    pushNotice,
+    dismissNotice,
+    storageWarning,
+    dismissStorageWarning: () => setStorageWarning(false),
+    reportStorage,
+    ignoredPaths,
+    restoreIgnoredPath,
     updateCurrent,
     updateCurrentDisplay,
     openText,
     removeSong,
     applyFolderScan,
     unlinkFolder,
+    detachCurrentFromFolder,
+    saveEdit,
     changeTone,
     changeCapo,
     toggleSetlist,
     moveSetlistItem,
     clearSetlist,
     stepInSetlist,
+    importBackup,
+    flushSongs,
   };
 }

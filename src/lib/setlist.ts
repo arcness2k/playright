@@ -1,3 +1,11 @@
+import {
+  parseStored,
+  quarantineStored,
+  readStoredRaw,
+  removeStored,
+  writeStored,
+} from "./storage";
+
 /**
  * Setlist do dia: as músicas da apresentação, na ordem de tocar. É só uma
  * lista de ids — a música continua morando na biblioteca, com tom,
@@ -13,20 +21,36 @@ const SETLIST_KEY = "playright-setlist-v1";
  * existe mais e lixo de qualquer tipo saem sem quebrar a tela. A ordem
  * de quem sobrou é a ordem que ele montou.
  */
+export interface SanitizeSetlistReport {
+  setlist: Setlist;
+  /** Ids inválidos, duplicados, não-texto ou de música inexistente. */
+  dropped: number;
+}
+
+export function sanitizeSetlistWithReport(
+  value: unknown,
+  validIds: ReadonlySet<string>,
+): SanitizeSetlistReport {
+  if (!Array.isArray(value)) return { setlist: [], dropped: 1 };
+  const seen = new Set<string>();
+  const setlist: Setlist = [];
+  let dropped = 0;
+  for (const item of value) {
+    if (typeof item !== "string" || !validIds.has(item) || seen.has(item)) {
+      dropped += 1;
+      continue;
+    }
+    seen.add(item);
+    setlist.push(item);
+  }
+  return { setlist, dropped };
+}
+
 export function sanitizeSetlist(
   value: unknown,
   validIds: ReadonlySet<string>,
 ): Setlist {
-  if (!Array.isArray(value)) return [];
-  const seen = new Set<string>();
-  const setlist: Setlist = [];
-  for (const item of value) {
-    if (typeof item !== "string") continue;
-    if (!validIds.has(item) || seen.has(item)) continue;
-    seen.add(item);
-    setlist.push(item);
-  }
-  return setlist;
+  return sanitizeSetlistWithReport(value, validIds).setlist;
 }
 
 /** Marca entra no fim da fila; desmarca sai. Um gesto, sem formulário. */
@@ -124,29 +148,44 @@ export function setlistRailItems(
   return items;
 }
 
+/**
+ * Setlist corrompido ou com id descartado no saneamento vai para a
+ * quarentena com o original intacto; ausência e lista íntegra não
+ * geram aviso.
+ */
 export function loadSetlist(validIds: ReadonlySet<string>): Setlist {
-  try {
-    const raw = localStorage.getItem(SETLIST_KEY);
-    if (!raw) return [];
-    return sanitizeSetlist(JSON.parse(raw) as unknown, validIds);
-  } catch {
+  const raw = readStoredRaw(SETLIST_KEY);
+  if (raw === null) return [];
+  const parsed = parseStored(raw);
+  if (!parsed.ok) {
+    quarantineStored(
+      SETLIST_KEY,
+      raw,
+      "O setlist guardado estava corrompido e não pôde ser lido",
+    );
     return [];
   }
+  const report = sanitizeSetlistWithReport(parsed.value, validIds);
+  if (report.dropped > 0) {
+    quarantineStored(
+      SETLIST_KEY,
+      raw,
+      `O setlist guardado tinha ${report.dropped} id(s) inválido(s), duplicado(s) ou de música inexistente e foi saneado`,
+    );
+  }
+  return report.setlist;
 }
 
-export function saveSetlist(setlist: Setlist): void {
+/** `false` = não gravou; o setlist vale só para esta sessão. */
+export function saveSetlist(setlist: Setlist): boolean {
   try {
-    localStorage.setItem(SETLIST_KEY, JSON.stringify(setlist));
+    return writeStored(SETLIST_KEY, JSON.stringify(setlist));
   } catch {
-    // Sem persistência, o setlist vale só para esta sessão.
+    return false;
   }
 }
 
 /** Recomeçar do zero: apaga o setlist guardado. */
-export function clearSetlistStorage(): void {
-  try {
-    localStorage.removeItem(SETLIST_KEY);
-  } catch {
-    // Sem armazenamento, o estado em memória já foi limpo por quem chama.
-  }
+export function clearSetlistStorage(): boolean {
+  return removeStored(SETLIST_KEY);
 }

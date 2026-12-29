@@ -1,3 +1,11 @@
+import {
+  parseStored,
+  quarantineStored,
+  readStoredRaw,
+  removeStored,
+  writeStored,
+} from "./storage";
+
 /**
  * Como esta música aparece na tela. É da música, não do app: preparar
  * o setlist é deixar cada uma do seu jeito, e trocar de música não
@@ -57,12 +65,19 @@ const SONGS_KEY = "playright-songs-v1";
 const SETTINGS_KEY = "playright-settings-v1";
 const LAST_SONG_KEY = "playright-last-song-v1";
 
-const THEME_NAMES: ThemeName[] = [
+export const THEME_NAMES: readonly ThemeName[] = [
   "escuro",
   "alto-contraste",
   "claro",
   "azul-classico",
 ];
+
+export function isThemeName(value: unknown): value is ThemeName {
+  return (
+    typeof value === "string" &&
+    (THEME_NAMES as readonly string[]).includes(value)
+  );
+}
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -73,6 +88,38 @@ function clamp(value: number, min: number, max: number): number {
  * antiga é saneado campo a campo em vez de quebrar a tela. Registro sem
  * texto aproveitável é descartado; os demais sobrevivem com padrões.
  */
+/**
+ * Quantos campos de exibição presentes estavam inválidos ou fora da
+ * faixa. Ausência não conta: música antiga sem `display` herda a
+ * configuração global, e isso é migração legítima, não corrupção.
+ */
+function displayAlterations(value: unknown): number {
+  if (value === undefined) return 0;
+  if (typeof value !== "object" || value === null) return 1;
+  const record = value as Record<string, unknown>;
+  let altered = 0;
+  if ("fontSize" in record) {
+    const fontSize = record.fontSize;
+    if (
+      typeof fontSize !== "number" ||
+      !Number.isFinite(fontSize) ||
+      clamp(fontSize, 11, 28) !== fontSize
+    )
+      altered += 1;
+  }
+  if ("lineSpacing" in record) {
+    const lineSpacing = record.lineSpacing;
+    if (
+      typeof lineSpacing !== "number" ||
+      !Number.isFinite(lineSpacing) ||
+      clamp(lineSpacing, 1.05, 1.8) !== lineSpacing
+    )
+      altered += 1;
+  }
+  if ("autoFit" in record && typeof record.autoFit !== "boolean") altered += 1;
+  return altered;
+}
+
 /** Saneia a configuração de exibição de uma música, campo a campo. */
 export function sanitizeDisplay(
   value: unknown,
@@ -100,51 +147,161 @@ export function sanitizeDisplay(
  * por música não tem `display`, então herda a configuração global que
  * valia para todas — ponto de partida, sem mudar nada na tela.
  */
-export function sanitizeSongs(
+export interface SanitizeSongsReport {
+  songs: Song[];
+  /** Registros descartados (sem texto aproveitável, ou nem lista era). */
+  dropped: number;
+  /** Ids ausentes, inválidos ou duplicados que foram regenerados. */
+  regeneratedIds: number;
+  /** Caminhos de pasta duplicados que voltaram a ser manuais. */
+  duplicatePaths: number;
+}
+
+export interface SanitizeSongsDetailedReport extends SanitizeSongsReport {
+  /** Campos presentes inválidos ou ajustados (tom, capo, título…). */
+  altered: number;
+}
+
+/**
+ * Saneia contando o que foi descartado ou alterado: é a contagem que
+ * decide se o dado guardado vai para a quarentena antes de qualquer
+ * gravação por cima. Campo ausente ganha padrão sem contar — formato
+ * antigo não tinha `folderPath` nem `display`, e herdar padrão é
+ * migração, não corrupção. Campo presente e inválido conta.
+ */
+export function sanitizeSongsDetailed(
   value: unknown,
   inheritedDisplay: SongDisplay = DEFAULT_DISPLAY,
-): Song[] {
-  if (!Array.isArray(value)) return [];
-  const songs: Song[] = [];
-  const claimedPaths = new Set<string>();
+): SanitizeSongsDetailedReport {
+  if (!Array.isArray(value)) {
+    return {
+      songs: [],
+      dropped: 1,
+      regeneratedIds: 0,
+      duplicatePaths: 0,
+      altered: 0,
+    };
+  }
+  // Ids originais de quem sobrevive, para um id regenerado nunca
+  // colidir com o id legítimo de uma música mais adiante na lista.
+  const originalIds = new Set<string>();
   for (const item of value) {
     if (typeof item !== "object" || item === null) continue;
     const record = item as Record<string, unknown>;
     if (typeof record.text !== "string" || !record.text.trim()) continue;
+    if (typeof record.id === "string" && record.id) originalIds.add(record.id);
+  }
+  const songs: Song[] = [];
+  const claimedPaths = new Set<string>();
+  const claimedIds = new Set<string>();
+  let dropped = 0;
+  let regeneratedIds = 0;
+  let duplicatePaths = 0;
+  let altered = 0;
+  for (const item of value) {
+    if (typeof item !== "object" || item === null) {
+      dropped += 1;
+      continue;
+    }
+    const record = item as Record<string, unknown>;
+    if (typeof record.text !== "string" || !record.text.trim()) {
+      dropped += 1;
+      continue;
+    }
     // Dois registros disputando o mesmo arquivo: o primeiro fica com
     // ele, o outro volta a ser manual em vez de roubar a atualização.
-    let folderPath =
-      typeof record.folderPath === "string" && record.folderPath
-        ? record.folderPath
-        : null;
-    if (folderPath && claimedPaths.has(folderPath)) folderPath = null;
+    let folderPath: string | null = null;
+    if (typeof record.folderPath === "string" && record.folderPath) {
+      folderPath = record.folderPath;
+    } else if (record.folderPath !== undefined && record.folderPath !== null) {
+      altered += 1;
+    }
+    if (folderPath && claimedPaths.has(folderPath)) {
+      folderPath = null;
+      duplicatePaths += 1;
+    }
     if (folderPath) claimedPaths.add(folderPath);
+    // Id duplicado: o primeiro preserva (é ele que setlist e última
+    // música apontam), os seguintes ganham id novo e único em vez de
+    // duas músicas responderem pelo mesmo nome.
+    let id: string;
+    if (
+      typeof record.id === "string" &&
+      record.id &&
+      !claimedIds.has(record.id)
+    ) {
+      id = record.id;
+    } else {
+      regeneratedIds += 1;
+      const base = `recuperada-${songs.length}`;
+      id = base;
+      let suffix = 2;
+      while (claimedIds.has(id) || originalIds.has(id)) {
+        id = `${base}-${suffix}`;
+        suffix += 1;
+      }
+    }
+    claimedIds.add(id);
+    if (
+      "title" in record &&
+      (typeof record.title !== "string" || !record.title)
+    )
+      altered += 1;
+    if ("artist" in record && typeof record.artist !== "string") altered += 1;
+    const tone =
+      typeof record.tone === "number" && Number.isFinite(record.tone)
+        ? clamp(Math.round(record.tone), -24, 24)
+        : 0;
+    if ("tone" in record && tone !== record.tone) altered += 1;
+    const capo =
+      typeof record.capo === "number" && Number.isFinite(record.capo)
+        ? clamp(Math.round(record.capo), 0, 11)
+        : 0;
+    if ("capo" in record && capo !== record.capo) altered += 1;
+    altered += displayAlterations(record.display);
+    if ("folderMissing" in record && typeof record.folderMissing !== "boolean")
+      altered += 1;
+    if (record.folderMissing === true && folderPath === null) altered += 1;
+    const updatedAt =
+      typeof record.updatedAt === "number" &&
+      Number.isFinite(record.updatedAt) &&
+      record.updatedAt >= 0
+        ? record.updatedAt
+        : 0;
+    if ("updatedAt" in record && updatedAt !== record.updatedAt) altered += 1;
     songs.push({
-      id:
-        typeof record.id === "string" && record.id
-          ? record.id
-          : `recuperada-${songs.length}`,
+      id,
       title:
         typeof record.title === "string" && record.title
           ? record.title
           : "Sem título",
       artist: typeof record.artist === "string" ? record.artist : "",
       text: record.text,
-      tone:
-        typeof record.tone === "number" && Number.isFinite(record.tone)
-          ? clamp(Math.round(record.tone), -24, 24)
-          : 0,
-      capo:
-        typeof record.capo === "number" && Number.isFinite(record.capo)
-          ? clamp(Math.round(record.capo), 0, 11)
-          : 0,
+      tone,
+      capo,
       display: sanitizeDisplay(record.display, inheritedDisplay),
       folderPath,
       folderMissing: folderPath !== null && record.folderMissing === true,
-      updatedAt: typeof record.updatedAt === "number" ? record.updatedAt : 0,
+      updatedAt,
     });
   }
-  return songs;
+  return { songs, dropped, regeneratedIds, duplicatePaths, altered };
+}
+
+export function sanitizeSongsWithReport(
+  value: unknown,
+  inheritedDisplay: SongDisplay = DEFAULT_DISPLAY,
+): SanitizeSongsReport {
+  const { songs, dropped, regeneratedIds, duplicatePaths } =
+    sanitizeSongsDetailed(value, inheritedDisplay);
+  return { songs, dropped, regeneratedIds, duplicatePaths };
+}
+
+export function sanitizeSongs(
+  value: unknown,
+  inheritedDisplay: SongDisplay = DEFAULT_DISPLAY,
+): Song[] {
+  return sanitizeSongsDetailed(value, inheritedDisplay).songs;
 }
 
 /**
@@ -174,14 +331,38 @@ export function updateSong(
   );
 }
 
-export function sanitizeSettings(value: unknown): Settings {
-  if (typeof value !== "object" || value === null) return DEFAULT_SETTINGS;
+export interface SanitizeSettingsReport {
+  settings: Settings;
+  /** Tema inválido ou estrutura que não era configuração. */
+  altered: number;
+}
+
+export function sanitizeSettingsWithReport(
+  value: unknown,
+): SanitizeSettingsReport {
+  if (typeof value !== "object" || value === null) {
+    return { settings: { ...DEFAULT_SETTINGS }, altered: 1 };
+  }
   const record = value as Record<string, unknown>;
+  if (isThemeName(record.theme)) {
+    return { settings: { theme: record.theme }, altered: 0 };
+  }
+  if ("theme" in record) {
+    return { settings: { ...DEFAULT_SETTINGS }, altered: 1 };
+  }
+  // Sem tema, mas com exibição global antiga: é formato anterior ao
+  // tema, migração legítima. Sem tema e sem nada: não é configuração
+  // que o app tenha gravado.
+  const hasLegacyDisplay =
+    "fontSize" in record || "lineSpacing" in record || "autoFit" in record;
   return {
-    theme: THEME_NAMES.includes(record.theme as ThemeName)
-      ? (record.theme as ThemeName)
-      : DEFAULT_SETTINGS.theme,
+    settings: { ...DEFAULT_SETTINGS },
+    altered: hasLegacyDisplay ? 0 : 1,
   };
+}
+
+export function sanitizeSettings(value: unknown): Settings {
+  return sanitizeSettingsWithReport(value).settings;
 }
 
 /**
@@ -195,59 +376,107 @@ export function legacyDisplayFromSettings(value: unknown): SongDisplay {
 }
 
 function loadLegacyDisplay(): SongDisplay {
-  try {
-    const raw = localStorage.getItem(SETTINGS_KEY);
-    if (!raw) return DEFAULT_DISPLAY;
-    return legacyDisplayFromSettings(JSON.parse(raw) as unknown);
-  } catch {
-    return DEFAULT_DISPLAY;
-  }
+  // Sem quarentena aqui: quem responde pela configuração guardada é
+  // loadSettings. Esta leitura só empresta a exibição antiga.
+  const parsed = parseStored(readStoredRaw(SETTINGS_KEY));
+  if (!parsed.ok) return DEFAULT_DISPLAY;
+  return legacyDisplayFromSettings(parsed.value);
 }
 
+function songsQuarantineReason(report: SanitizeSongsDetailedReport): string {
+  const parts: string[] = [];
+  if (report.dropped > 0)
+    parts.push(`${report.dropped} registro(s) sem texto aproveitável`);
+  if (report.regeneratedIds > 0)
+    parts.push(`${report.regeneratedIds} id(s) inválido(s) ou duplicado(s)`);
+  if (report.duplicatePaths > 0)
+    parts.push(`${report.duplicatePaths} caminho(s) de pasta duplicado(s)`);
+  if (report.altered > 0)
+    parts.push(`${report.altered} campo(s) inválido(s) ou fora da faixa`);
+  return `A biblioteca guardada tinha ${parts.join(", ")} e foi saneada`;
+}
+
+/**
+ * Lê a biblioteca uma vez por chamada — quem chama otimiza se
+ * precisar dela mais de uma vez. Dado corrompido ou saneado com
+ * descarte/alteração vai para a quarentena com o original intacto,
+ * antes de qualquer gravação futura por cima; ausência e dado
+ * íntegro (inclusive migração de exibição herdada) não geram aviso.
+ */
 export function loadSongs(): Song[] {
-  try {
-    const raw = localStorage.getItem(SONGS_KEY);
-    if (!raw) return [];
-    return sanitizeSongs(JSON.parse(raw) as unknown, loadLegacyDisplay());
-  } catch {
+  const raw = readStoredRaw(SONGS_KEY);
+  if (raw === null) return [];
+  const parsed = parseStored(raw);
+  if (!parsed.ok) {
+    quarantineStored(
+      SONGS_KEY,
+      raw,
+      "A biblioteca guardada estava corrompida e não pôde ser lida",
+    );
     return [];
   }
+  const report = sanitizeSongsDetailed(parsed.value, loadLegacyDisplay());
+  if (
+    report.dropped > 0 ||
+    report.regeneratedIds > 0 ||
+    report.duplicatePaths > 0 ||
+    report.altered > 0
+  ) {
+    quarantineStored(SONGS_KEY, raw, songsQuarantineReason(report));
+  }
+  return report.songs;
 }
 
-export function saveSongs(songs: Song[]): void {
+/** `false` = não gravou (cheio ou indisponível); quem chama avisa. */
+export function saveSongs(songs: Song[]): boolean {
   try {
-    localStorage.setItem(SONGS_KEY, JSON.stringify(songs));
+    return writeStored(SONGS_KEY, JSON.stringify(songs));
   } catch {
-    // Armazenamento cheio ou indisponível: a música continua aberta na tela.
+    return false;
   }
 }
 
 export function loadSettings(): Settings {
-  try {
-    const raw = localStorage.getItem(SETTINGS_KEY);
-    if (!raw) return DEFAULT_SETTINGS;
-    return sanitizeSettings(JSON.parse(raw) as unknown);
-  } catch {
-    return DEFAULT_SETTINGS;
+  const raw = readStoredRaw(SETTINGS_KEY);
+  if (raw === null) return { ...DEFAULT_SETTINGS };
+  const parsed = parseStored(raw);
+  if (!parsed.ok) {
+    quarantineStored(
+      SETTINGS_KEY,
+      raw,
+      "A configuração guardada estava corrompida e não pôde ser lida",
+    );
+    return { ...DEFAULT_SETTINGS };
   }
+  const report = sanitizeSettingsWithReport(parsed.value);
+  if (report.altered > 0) {
+    quarantineStored(
+      SETTINGS_KEY,
+      raw,
+      "A configuração guardada tinha tema inválido e voltou ao tema escuro",
+    );
+  }
+  return report.settings;
 }
 
 /** Última música aberta: reabrir o app cai nela, sem passo a mais. */
 export function loadLastSongId(): string | null {
-  try {
-    return localStorage.getItem(LAST_SONG_KEY);
-  } catch {
+  const raw = readStoredRaw(LAST_SONG_KEY);
+  if (raw === "") {
+    // O app nunca grava vazio: ausência é a chave não existir.
+    quarantineStored(
+      LAST_SONG_KEY,
+      raw,
+      "A última música guardada estava vazia",
+    );
     return null;
   }
+  return raw;
 }
 
-export function saveLastSongId(id: string | null): void {
-  try {
-    if (id) localStorage.setItem(LAST_SONG_KEY, id);
-    else localStorage.removeItem(LAST_SONG_KEY);
-  } catch {
-    // Sem persistência, a próxima abertura começa na biblioteca.
-  }
+/** `false` = não gravou; a próxima abertura começa na biblioteca. */
+export function saveLastSongId(id: string | null): boolean {
+  return id ? writeStored(LAST_SONG_KEY, id) : removeStored(LAST_SONG_KEY);
 }
 
 /**
@@ -264,11 +493,53 @@ export function findExistingSong(songs: Song[], text: string): Song | null {
   return songs.find((song) => normalizeSongText(song.text) === target) ?? null;
 }
 
-export function saveSettings(settings: Settings): void {
+/**
+ * Texto de busca sem acento nem caixa: "Canção" e "cancao" são a
+ * mesma procura. Espaços repetidos viram um só.
+ */
+export function normalizeSearchText(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function fileNameOf(folderPath: string | null): string {
+  if (!folderPath) return "";
+  const parts = folderPath.split(/[\\/]/);
+  return parts[parts.length - 1] ?? "";
+}
+
+/**
+ * Busca na biblioteca pelo que a pessoa reconhece: título, artista,
+ * nome do arquivo e caminho na pasta — não pelo texto da cifra.
+ * Todos os termos precisam casar (em qualquer campo); busca vazia
+ * devolve todas, na ordem da biblioteca.
+ */
+export function searchSongs(songs: Song[], query: string): Song[] {
+  const terms = normalizeSearchText(query).split(" ").filter(Boolean);
+  if (terms.length === 0) return [...songs];
+  return songs.filter((song) => {
+    const haystack = normalizeSearchText(
+      [
+        song.title,
+        song.artist,
+        fileNameOf(song.folderPath),
+        song.folderPath ?? "",
+      ].join(" "),
+    );
+    return terms.every((term) => haystack.includes(term));
+  });
+}
+
+/** `false` = não gravou; os ajustes valem só para esta sessão. */
+export function saveSettings(settings: Settings): boolean {
   try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    return writeStored(SETTINGS_KEY, JSON.stringify(settings));
   } catch {
-    // Sem persistência, os ajustes valem só para esta sessão.
+    return false;
   }
 }
 
@@ -335,13 +606,16 @@ C        D     G
   Até o sol nascer
 `;
 
-/** Recomeçar do zero: apaga biblioteca, tema e última música guardados. */
-export function clearLibraryStorage(): void {
-  try {
-    localStorage.removeItem(SONGS_KEY);
-    localStorage.removeItem(SETTINGS_KEY);
-    localStorage.removeItem(LAST_SONG_KEY);
-  } catch {
-    // Sem armazenamento, o estado em memória já foi limpo por quem chama.
-  }
+/**
+ * Recomeçar do zero: apaga biblioteca, tema e última música
+ * guardados. Tenta as três chaves mesmo se uma falhar; `false` se
+ * alguma não apagou.
+ */
+export function clearLibraryStorage(): boolean {
+  const results = [
+    removeStored(SONGS_KEY),
+    removeStored(SETTINGS_KEY),
+    removeStored(LAST_SONG_KEY),
+  ];
+  return results.every(Boolean);
 }

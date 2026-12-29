@@ -791,3 +791,76 @@ button.link {
 .reset-all-actions button {
   min-height: 44px;
 }
+
+/* Indicadores do palco têm espaço reservado: nunca cobrem a cifra. */
+.stage {
+  padding-top: 4.5rem;
+  padding-bottom: 3rem;
+}
+.storage-warning {
+  color: var(--text);
+  border-bottom: 2px solid var(--danger);
+}
+.skipped-list {
+  color: var(--muted);
+  font-size: var(--font-small);
+  line-height: 1.5;
+}
+.skipped-list summary {
+  cursor: pointer;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+.skipped-list ul {
+  margin: var(--space-1) 0;
+  padding-left: var(--space-4);
+  overflow-wrap: anywhere;
+}
+.backup-confirm {
+  color: var(--muted);
+  font-size: var(--font-small);
+  line-height: 1.5;
+}
+.privacy-note {
+  color: var(--muted);
+  font-size: var(--font-small);
+  line-height: 1.5;
+  margin: 0;
+}
+.edit-folder-warning {
+  color: var(--muted);
+  font-size: var(--font-small);
+  line-height: 1.5;
+}
+.edit-folder-warning p {
+  margin: 0 0 var(--space-2);
+}
+.edit-names {
+  display: flex;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+.edit-names label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  color: var(--muted);
+  font-size: var(--font-small);
+  flex: 1;
+  min-width: 10rem;
+}
+/* Gestos repetidos com alvo de 44px. */
+.setlist-move,
+.song-setlist,
+.song-remove,
+.toolbar button,
+.notice button.link,
+.skipped-list button.link {
+  min-width: 44px;
+  min-height: 44px;
+}
+.notice button.link,
+.skipped-list button.link {
+  padding: 0 var(--space-2);
+}

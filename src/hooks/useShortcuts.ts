@@ -41,6 +41,12 @@ export function useShortcuts(actions: ShortcutActions) {
             (target as HTMLInputElement).type,
           ));
       if (typing) return;
+      // Espaço em botão focado é o botão, não virar tela.
+      if (
+        event.key === " " &&
+        (target.tagName === "BUTTON" || target.tagName === "A")
+      )
+        return;
       const key = event.key.toLowerCase();
       if (event.ctrlKey && event.altKey && key === "o") {
         event.preventDefault();

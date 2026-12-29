@@ -3,7 +3,7 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
-  "description": "PlayRight — visualizador de cifras para notebook, com transposição de tom e capotraste",
+  "description": "PlayRight \u2014 visualizador de cifras para notebook, com transposi\u00e7\u00e3o de tom e capotraste",
   "devDependencies": {
     "@eslint/js": "^9.28.0",
     "@types/react": "^18.3.3",
@@ -31,5 +31,5 @@
     "test": "vitest run"
   },
   "type": "module",
-  "version": "0.7.1"
+  "version": "0.8.0"
 }

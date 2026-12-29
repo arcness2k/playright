@@ -152,3 +152,28 @@ Tom: G
 G                    D/F#
   Caminho pela estrada
 ```
+
+## Privacidade, backup e pendências de distribuição
+
+Versão atual: 0.8.0 (também visível no rodapé da biblioteca).
+
+Privacidade, sem letra miúda: cifras, setlist, preparações e
+preferências ficam neste computador (armazenamento do navegador,
+hoje; arquivo local, no futuro instalador). Nada é enviado para
+servidor do PlayRight, porque não há servidor. A única saída para a
+internet é a busca que a pessoa pedir com `Ctrl+G`/`Ctrl+P`, que abre
+Google/YouTube com artista e título da música aberta. A pasta de
+cifras é só lida, nunca escrita.
+
+Backup: em "Adicionar cifra" dá para exportar um arquivo com
+biblioteca, preparações (tom, capo, fonte), setlist, tema e arquivos
+ignorados, e importar de volta mesclando sem apagar nada ou
+substituindo tudo com confirmação. Se o armazenamento do computador
+falhar, o app avisa na tela e oferece exportar na hora — guardar
+nunca falha em silêncio. Dado guardado corrompido vai para quarentena
+antes de qualquer sobrescrita, com aviso, em vez de sumir.
+
+Pendências nomeadas antes de distribuir para outras pessoas (não
+inventadas aqui): escolher a licença do código e definir um canal de
+contato/suporte de quem distribui. Sem isso, repassar o instalador é
+decisão de quem criou, não do app.

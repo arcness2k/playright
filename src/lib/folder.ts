@@ -24,15 +24,72 @@ export interface FolderFile {
   /** Caminho relativo à pasta vinculada, com "/" entre subpastas. */
   path: string;
   text: string;
+  /** Tamanho em bytes, quando a leitura sabe (cache de releitura). */
+  size?: number;
+  /** Última modificação (ms), quando a leitura sabe. */
+  lastModified?: number;
 }
+
+/** Uma entrada que a leitura ignorou, com o motivo em linguagem humana. */
+export interface SkippedItem {
+  /** Caminho relativo à pasta vinculada, com "/" entre subpastas. */
+  path: string;
+  reason: string;
+}
+
+/**
+ * Motivos de ignorado, num lugar só: a varredura (folderScan.ts) e a
+ * importação única (folderAccess.ts) dizem a mesma coisa com as
+ * mesmas palavras, e `complete` se decide comparando com o oculto —
+ * o único ignorado que é escolha, não falha de verificação.
+ */
+export const FOLDER_SKIPPED_REASONS = {
+  hidden: "oculto (começa com ponto)",
+  tooDeep: "profundidade excedida (subpasta funda demais)",
+  fileLimit: "limite de arquivos da pasta atingido",
+  tooLarge: "grande demais para ser cifra",
+  empty: "vazio",
+  unreadable: "ilegível",
+  unreadableFolder: "subpasta sem acesso",
+  unknownKind: "tipo de entrada desconhecido",
+} as const;
 
 export interface FolderScan {
   files: FolderFile[];
   /**
-   * Entradas ignoradas na leitura: .txt vazio, ilegível ou grande
-   * demais, subpasta sem acesso, entrada quebrada. O resto entra.
+   * Entradas ignoradas na leitura, uma a uma com motivo: oculto,
+   * .txt vazio, ilegível ou grande demais, subpasta sem acesso,
+   * profundidade ou limite excedidos, entrada de tipo desconhecido.
+   * Arquivo que não é .txt nem entra aqui: não é cifra.
    */
+  skippedItems: SkippedItem[];
+  /** Sempre `skippedItems.length` — contagem pronta para a tela. */
   skipped: number;
+  /**
+   * Prefixos de caminho que a leitura não conseguiu verificar:
+   * subpasta sem acesso ou funda demais entram pelo caminho delas;
+   * limite de arquivos entra como "" (não deu para verificar o
+   * resto, seja lá onde esteja). Música ausente debaixo de um
+   * prefixo destes não é "fora da pasta": é "não deu para saber".
+   */
+  unverifiablePrefixes: string[];
+  /**
+   * A leitura verificou a pasta inteira? Oculto ignorado de
+   * propósito não tira a completude; qualquer coisa que não deu
+   * para ler ou verificar, tira.
+   */
+  complete: boolean;
+}
+
+/** Completude de uma leitura, a partir do que ela ignorou. */
+export function folderScanComplete(
+  skippedItems: SkippedItem[],
+  unverifiablePrefixes: string[],
+): boolean {
+  return (
+    unverifiablePrefixes.length === 0 &&
+    skippedItems.every((item) => item.reason === FOLDER_SKIPPED_REASONS.hidden)
+  );
 }
 
 export interface FolderSummary {
@@ -77,6 +134,25 @@ export function folderSummaryMessage(summary: FolderSummary): string | null {
 }
 
 /**
+ * O caminho foi verificável nesta leitura? Não foi se ele próprio é
+ * um item ignorado (o arquivo existe, mas não leu: grande, vazio,
+ * ilegível — ausência não provada) ou se está debaixo de um prefixo
+ * não-verificável. Prefixo "" cobre tudo; "a/b" cobre "a/b" e
+ * "a/b/...", nunca "a/bc".
+ */
+function isVerifiablePath(
+  path: string,
+  skippedPaths: ReadonlySet<string>,
+  unverifiablePrefixes: string[],
+): boolean {
+  if (skippedPaths.has(path)) return false;
+  return !unverifiablePrefixes.some((rawPrefix) => {
+    const prefix = rawPrefix.replace(/\/+$/, "");
+    return prefix === "" || path === prefix || path.startsWith(`${prefix}/`);
+  });
+}
+
+/**
  * Reconcilia a biblioteca com o conteúdo atual da pasta.
  *
  * - Arquivo novo entra como música nova, no padrão de exibição.
@@ -90,7 +166,11 @@ export function folderSummaryMessage(summary: FolderSummary): string | null {
  *   reivindicado nesta leitura, então dois arquivos idênticos na pasta
  *   continuam sendo duas músicas.
  * - Arquivo apagado não apaga a música: ela fica na biblioteca,
- *   marcada fora da pasta. Apagar continua gesto de quem usa.
+ *   marcada fora da pasta. Apagar continua gesto de quem usa. Mas
+ *   ausência só vira marca quando o caminho foi verificável: subpasta
+ *   sem acesso, profundidade, limite ou o próprio arquivo ilegível
+ *   não provam que a música saiu da pasta, então nada é marcado —
+ *   e quem já estava marcado continua marcado, sem contar de novo.
  * - `ignoredPaths`: caminho apagado da biblioteca de propósito;
  *   a pasta não ressuscita o que foi tirado.
  * - `resetSource`: vínculo novo (outra pasta escolhida) — o caminho
@@ -106,12 +186,16 @@ export function reconcileFolder(
   options: { ignoredPaths?: ReadonlySet<string>; resetSource?: boolean } = {},
 ): FolderReconcileResult {
   const ignored = options.ignoredPaths ?? new Set<string>();
+  // Leitura antiga, sem os campos novos, continua reconciliável:
+  // sem itens nem prefixos, tudo é verificável como era antes.
+  const skippedItems = scan.skippedItems ?? [];
+  const unverifiablePrefixes = scan.unverifiablePrefixes ?? [];
   const summary: FolderSummary = {
     added: 0,
     updated: 0,
     linked: 0,
     missing: 0,
-    skipped: scan.skipped,
+    skipped: scan.skippedItems ? skippedItems.length : (scan.skipped ?? 0),
   };
 
   let working = songs;
@@ -127,6 +211,7 @@ export function reconcileFolder(
     .filter((file) => !ignored.has(file.path))
     .sort((a, b) => a.path.localeCompare(b.path));
   const presentPaths = new Set(files.map((file) => file.path));
+  const skippedPaths = new Set(skippedItems.map((item) => item.path));
 
   const byPath = new Map<string, Song>();
   for (const song of working) {
@@ -135,6 +220,39 @@ export function reconcileFolder(
   const claimed = new Set<string>();
   const replacements = new Map<string, Song>();
   const additions: Song[] = [];
+
+  // Gêmeas por conteúdo, sem quadrático: mapa de texto normalizado
+  // para a fila de candidatas na ordem da biblioteca, montado na
+  // primeira vez que um caminho desconhecido aparece. Música de
+  // outro caminho que continua na pasta não é gêmea: é outro arquivo
+  // com o mesmo conteúdo, e merece a sua — fora do mapa desde o
+  // início. A fila anda por índice, sem shift.
+  let twinQueues: Map<string, { candidates: Song[]; next: number }> | null =
+    null;
+  const takeTwin = (normalizedText: string): Song | undefined => {
+    if (!twinQueues) {
+      twinQueues = new Map();
+      for (const song of working) {
+        if (song.folderPath && presentPaths.has(song.folderPath)) continue;
+        const key = normalizeSongText(song.text);
+        const queue = twinQueues.get(key);
+        if (queue) queue.candidates.push(song);
+        else twinQueues.set(key, { candidates: [song], next: 0 });
+      }
+    }
+    const queue = twinQueues.get(normalizedText);
+    if (!queue) return undefined;
+    while (
+      queue.next < queue.candidates.length &&
+      claimed.has(queue.candidates[queue.next].id)
+    ) {
+      queue.next += 1;
+    }
+    if (queue.next >= queue.candidates.length) return undefined;
+    const twin = queue.candidates[queue.next];
+    queue.next += 1;
+    return twin;
+  };
 
   for (const file of files) {
     const { title, artist } = guessTitleArtist(
@@ -163,15 +281,7 @@ export function reconcileFolder(
     // Caminho desconhecido: conteúdo idêntico a uma música ainda não
     // reivindicada é a mesma música — renomeada na pasta ou colada à
     // mão antes. Reaproveita, preservando configuração e setlist.
-    const target = normalizeSongText(file.text);
-    const twin = working.find(
-      (song) =>
-        !claimed.has(song.id) &&
-        // Música de outro caminho que continua na pasta não é gêmea:
-        // é outro arquivo com o mesmo conteúdo, e merece a sua.
-        !(song.folderPath && presentPaths.has(song.folderPath)) &&
-        normalizeSongText(song.text) === target,
-    );
+    const twin = takeTwin(normalizeSongText(file.text));
     if (twin) {
       claimed.add(twin.id);
       replacements.set(twin.id, {
@@ -192,13 +302,16 @@ export function reconcileFolder(
   }
 
   // Arquivo que sumiu: a música fica, marcada fora da pasta. Só conta
-  // (e só avisa) na leitura em que sumiu; depois é estado, não notícia.
+  // (e só avisa) na leitura em que sumiu; depois é estado, não
+  // notícia. E só marca quando a ausência foi verificável — caminho
+  // não-verificável mantém o estado como está, marcado ou não.
   for (const song of working) {
     if (
       song.folderPath &&
       !presentPaths.has(song.folderPath) &&
       !claimed.has(song.id) &&
-      !song.folderMissing
+      !song.folderMissing &&
+      isVerifiablePath(song.folderPath, skippedPaths, unverifiablePrefixes)
     ) {
       replacements.set(song.id, { ...song, folderMissing: true });
       summary.missing += 1;

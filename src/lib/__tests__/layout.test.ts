@@ -176,3 +176,42 @@ describe("bloco não quebra entre colunas nem telas", () => {
     ]);
   });
 });
+
+describe("estado herdado não produz palco vazio (bug das 59 telas)", () => {
+  it("fonte manual mínima, espaçamento extremo e palco mal medido", () => {
+    const lines = Array.from({ length: 59 }, (_, i) =>
+      i % 2 === 0 ? "G          D" : `  letra ${i}`,
+    );
+    const plan = planLayout({
+      lines,
+      width: 1000,
+      height: 24,
+      lineSpacing: 99,
+      autoFit: false,
+      manualFontSize: 1,
+    });
+    expect(plan.pages.length).toBeLessThan(10);
+    expect(plan.pages[0][0].length).toBeGreaterThan(1);
+    expect(plan.fontSize).toBeGreaterThanOrEqual(11);
+  });
+
+  it("medidas inválidas voltam ao palco típico", () => {
+    const lines = ["Artista - Música", "G", "  letra"];
+    const plan = planLayout({
+      lines,
+      width: Number.NaN,
+      height: 0,
+      lineSpacing: Number.NaN,
+      autoFit: false,
+      manualFontSize: Number.NaN,
+    });
+    expect(plan.pages).toHaveLength(1);
+    expect(plan.pages[0][0]).toContain("Artista - Música");
+  });
+
+  it("branco no começo não cria primeira tela vazia", () => {
+    expect(flowPages(["", "", "G", "  letra"], 10, 4, 1.35)).toEqual([
+      [["G", "  letra"]],
+    ]);
+  });
+});
