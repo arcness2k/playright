@@ -1,4 +1,10 @@
 import { decodeSongText, type FolderFile, type FolderScan } from "./folder";
+import {
+  MAX_FOLDER_FILE_BYTES,
+  MAX_FOLDER_FILES,
+  scanFolderTree,
+  type FolderDirectoryEntry,
+} from "./folderScan";
 import type {
   FolderHandle,
   FolderPermissionState,
@@ -21,16 +27,7 @@ import type {
  * ainda não cobre showDirectoryPicker nem queryPermission.
  */
 
-interface FolderFileHandle {
-  kind: "file";
-  name: string;
-  getFile: () => Promise<File>;
-}
-
-interface FolderDirectoryHandle {
-  kind: "directory";
-  name: string;
-  values: () => AsyncIterable<FolderFileHandle | FolderDirectoryHandle>;
+interface FolderDirectoryHandle extends FolderDirectoryEntry {
   queryPermission?: (options: {
     mode: "read";
   }) => Promise<FolderPermissionState>;
@@ -87,57 +84,12 @@ async function requestFolderPermission(
   }
 }
 
-/** Arquivo de cifra é texto: acima disso não é cifra, é engano. */
-const MAX_FILE_BYTES = 2_000_000;
-/** Teto de sanidade: pasta de cifras não tem milhares de arquivos. */
-const MAX_FILES = 2000;
-const MAX_DEPTH = 10;
-
-async function readDirectory(
-  directory: FolderDirectoryHandle,
-  prefix: string,
-  depth: number,
-  files: FolderFile[],
-  counter: { skipped: number },
-): Promise<void> {
-  for await (const entry of directory.values()) {
-    if (entry.name.startsWith(".")) continue;
-    const path = prefix ? `${prefix}/${entry.name}` : entry.name;
-    if (entry.kind === "directory") {
-      if (depth < MAX_DEPTH)
-        await readDirectory(entry, path, depth + 1, files, counter);
-      continue;
-    }
-    if (!/\.txt$/i.test(entry.name)) continue;
-    if (files.length >= MAX_FILES) {
-      counter.skipped += 1;
-      continue;
-    }
-    try {
-      const file = await entry.getFile();
-      if (file.size > MAX_FILE_BYTES) {
-        counter.skipped += 1;
-        continue;
-      }
-      const text = decodeSongText(await file.arrayBuffer());
-      if (!text.trim()) {
-        counter.skipped += 1;
-        continue;
-      }
-      files.push({ path, text });
-    } catch {
-      counter.skipped += 1;
-    }
-  }
-}
-
-/** Lê todos os .txt da pasta e subpastas, só leitura. */
-async function readFolder(handle: FolderDirectoryHandle): Promise<FolderScan> {
-  const files: FolderFile[] = [];
-  const counter = { skipped: 0 };
-  await readDirectory(handle, "", 0, files, counter);
-  files.sort((a, b) => a.path.localeCompare(b.path));
-  return { files, skipped: counter.skipped };
+/**
+ * Lê todos os .txt da pasta e subpastas, só leitura. A varredura em
+ * si (resiliente por entrada) mora em folderScan.ts.
+ */
+function readFolder(handle: FolderDirectoryHandle): Promise<FolderScan> {
+  return scanFolderTree(handle);
 }
 
 /**
@@ -155,7 +107,7 @@ async function scanImportedFolder(fileList: FileList): Promise<FolderScan> {
     const relative = file.webkitRelativePath || file.name;
     const path = relative.split("/").slice(1).join("/") || file.name;
     if (path.split("/").some((part) => part.startsWith("."))) continue;
-    if (files.length >= MAX_FILES || file.size > MAX_FILE_BYTES) {
+    if (files.length >= MAX_FOLDER_FILES || file.size > MAX_FOLDER_FILE_BYTES) {
       skipped += 1;
       continue;
     }

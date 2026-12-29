@@ -28,7 +28,10 @@ export interface FolderFile {
 
 export interface FolderScan {
   files: FolderFile[];
-  /** Arquivos .txt ignorados: vazios, ilegíveis ou grandes demais. */
+  /**
+   * Entradas ignoradas na leitura: .txt vazio, ilegível ou grande
+   * demais, subpasta sem acesso, entrada quebrada. O resto entra.
+   */
   skipped: number;
 }
 

@@ -268,7 +268,7 @@ export default function App() {
         emptyFolderLinkedRef.current = false;
         setFirstRunRetry(true);
         setFirstRunMessage(
-          `Não consegui ler a pasta “${outcome.name}”. Escolha outra pasta ou comece sem pasta — nada foi perdido.`,
+          `Não consegui ler a pasta “${outcome.name}”: ${outcome.reason}. Escolha outra pasta ou comece sem pasta — nada foi perdido.`,
         );
         return;
       }
@@ -281,7 +281,7 @@ export default function App() {
       setFirstRunMessage(
         `A pasta “${outcome.name}” não tem nenhum .txt de cifra${
           outcome.skipped > 0
-            ? ` (${outcome.skipped} ${outcome.skipped === 1 ? "arquivo ignorado" : "arquivos ignorados"}: vazio, ilegível ou grande demais)`
+            ? ` (${outcome.skipped} ${outcome.skipped === 1 ? "item ignorado" : "itens ignorados"}: vazio, ilegível, grande demais ou subpasta sem acesso)`
             : ""
         }. Escolha a pasta onde suas cifras estão, ou comece sem pasta e vincule depois.`,
       );

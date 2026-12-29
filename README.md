@@ -55,8 +55,11 @@ lateral expandida.
   música no lugar, guardando tom, capo, fonte e posição no setlist;
   renomear o arquivo reaproveita a mesma música; apagar o arquivo não
   apaga a música, ela fica marcada "fora da pasta"; apagar da
-  biblioteca não ressuscita na leitura seguinte. O app só lê a pasta,
-  nunca escreve nela. Limites do navegador, sem disfarce: não há vigia
+  biblioteca não ressuscita na leitura seguinte. A leitura é resiliente
+  por entrada: subpasta sem acesso, link quebrado ou arquivo travado é
+  ignorado e contado, e o resto da pasta entra; só falha total se a
+  própria pasta for ilegível, e aí a tela diz o motivo. O app só lê a
+  pasta, nunca escreve nela. Limites do navegador, sem disfarce: não há vigia
   de pasta, então a releitura acontece ao abrir, ao voltar o foco e no
   botão "Atualizar agora"; ao reabrir o navegador a permissão pode
   pedir um clique em "Reconectar pasta". Firefox/Safari não têm

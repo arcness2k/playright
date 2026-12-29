@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FolderScan } from "../lib/folder";
 import { browserFolderSource } from "../lib/folderAccess";
+import { describeFolderError } from "../lib/folderScan";
 import type { FolderHandle, FolderSource } from "../lib/folderSource";
 import { loadFolderMeta, saveFolderMeta } from "../lib/folderStorage";
 
@@ -23,7 +24,8 @@ export type FolderStatus =
 export type FolderLinkOutcome =
   | { status: "linked"; name: string; fileCount: number; skipped: number }
   | { status: "cancelled" }
-  | { status: "error"; name: string };
+  /** Erro com o motivo real, para a tela dizer o que houve. */
+  | { status: "error"; name: string; reason: string };
 
 export interface LinkedFolderState {
   status: FolderStatus;
@@ -31,6 +33,8 @@ export interface LinkedFolderState {
   name: string | null;
   lastReadAt: number | null;
   skipped: number;
+  /** Motivo da última falha de leitura, em linguagem clara. */
+  errorReason: string | null;
 }
 
 interface UseLinkedFolderOptions {
@@ -58,6 +62,7 @@ export function useLinkedFolder({
       name: meta?.name ?? null,
       lastReadAt: meta?.lastReadAt ?? null,
       skipped: meta?.skipped ?? 0,
+      errorReason: null,
     };
   });
   const handleRef = useRef<FolderHandle | null>(null);
@@ -68,26 +73,56 @@ export function useLinkedFolder({
   applyRef.current = applyFolderScan;
 
   const readNow = useCallback(
-    async (handle: FolderHandle, resetSource = false) => {
-      if (readingRef.current) return;
+    async (
+      handle: FolderHandle,
+      resetSource = false,
+    ): Promise<
+      | { message: string | null; scan: FolderScan }
+      | { errorReason: string }
+      | undefined
+    > => {
+      if (readingRef.current) return undefined;
       readingRef.current = true;
       setState((previous) => ({ ...previous, status: "reading" }));
       try {
-        const scan = await source.read(handle);
-        const message = applyRef.current(scan, { resetSource });
+        let scan: FolderScan;
+        try {
+          scan = await source.read(handle);
+        } catch (error) {
+          // Pasta movida, apagada ou permissão revogada: estado claro
+          // com o motivo real e reconectar, biblioteca intacta.
+          const errorReason = describeFolderError(error);
+          setState((previous) => ({
+            ...previous,
+            status: "error",
+            name: handle.name,
+            errorReason,
+          }));
+          return { errorReason };
+        }
+        let message: string | null;
+        try {
+          message = applyRef.current(scan, { resetSource });
+        } catch (error) {
+          // Leu a pasta, mas montar a biblioteca falhou: dizer isso,
+          // em vez de culpar a leitura e esconder o motivo.
+          const errorReason = `a pasta foi lida, mas não consegui montar a biblioteca (${describeFolderError(error)})`;
+          setState((previous) => ({
+            ...previous,
+            status: "error",
+            name: handle.name,
+            errorReason,
+          }));
+          return { errorReason };
+        }
         const meta = {
           name: handle.name,
           lastReadAt: Date.now(),
           skipped: scan.skipped,
         };
         saveFolderMeta(meta);
-        setState({ status: "linked", ...meta });
+        setState({ status: "linked", ...meta, errorReason: null });
         return { message, scan };
-      } catch {
-        // Pasta movida, apagada ou permissão revogada no meio: estado
-        // claro com reconectar, biblioteca intacta.
-        setState((previous) => ({ ...previous, status: "error" }));
-        return undefined;
       } finally {
         readingRef.current = false;
       }
@@ -158,7 +193,14 @@ export function useLinkedFolder({
     // Pasta (re)escolhida: caminho antigo não significa nada aqui.
     // O conteúdo idêntico revincula preservando configuração/setlist.
     const result = await readNow(handle, true);
-    if (!result) return { status: "error", name: handle.name };
+    if (!result)
+      return {
+        status: "error",
+        name: handle.name,
+        reason: "outra leitura da pasta já estava em andamento",
+      };
+    if ("errorReason" in result)
+      return { status: "error", name: handle.name, reason: result.errorReason };
     if (result.message === null && result.scan.files.length > 0)
       setNotice(
         `Pasta “${handle.name}” vinculada. Salve um .txt nela e volte aqui: a música entra sozinha.`,
@@ -212,6 +254,7 @@ export function useLinkedFolder({
       name: null,
       lastReadAt: null,
       skipped: 0,
+      errorReason: null,
     });
     setNotice(
       "Pasta desvinculada. As músicas continuam na biblioteca, do jeito que estavam.",
@@ -251,6 +294,7 @@ export function useLinkedFolder({
       name: null,
       lastReadAt: null,
       skipped: 0,
+      errorReason: null,
     });
   }, [supported, source]);
 

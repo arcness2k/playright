@@ -283,7 +283,7 @@ export function Sidebar({
             {folder.status === "needs-permission"
               ? `Pasta “${folder.name}” aguardando permissão de leitura.`
               : folder.status === "error"
-                ? `Não consegui ler a pasta “${folder.name}”. Ela pode ter sido movida ou apagada; a biblioteca continua como estava.`
+                ? `Não consegui ler a pasta “${folder.name}”${folder.errorReason ? `: ${folder.errorReason}` : ""}. A biblioteca continua como estava.`
                 : folder.status === "reading"
                   ? `Lendo a pasta “${folder.name}”…`
                   : `Pasta “${folder.name}” vinculada · ${folderSongCount} ${folderSongCount === 1 ? "cifra" : "cifras"}${folder.lastReadAt ? ` · lida às ${new Date(folder.lastReadAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}` : ""}${folder.skipped > 0 ? ` · ${folder.skipped} ${folder.skipped === 1 ? "ignorada" : "ignoradas"}` : ""}. Salve um .txt nela e volte aqui: entra sozinho.`}
