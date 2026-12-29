@@ -66,6 +66,7 @@ export default function App() {
     changeCapo,
     toggleSetlist,
     moveSetlistItem,
+    moveSetlistItemToPosition,
     clearSetlist,
     stepInSetlist,
     detachCurrentFromFolder,
@@ -502,6 +503,7 @@ export default function App() {
         setlist={setlist}
         onToggleSetlist={toggleSetlist}
         onMoveSetlistItem={moveSetlistItem}
+        onMoveSetlistItemTo={moveSetlistItemToPosition}
         onClearSetlist={clearSetlist}
         onOpenText={openText}
         fileInputRef={fileInputRef}

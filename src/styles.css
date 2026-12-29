@@ -924,3 +924,445 @@ button.link {
 .skipped-list button.link {
   padding: 0 var(--space-2);
 }
+
+/*
+ * Redesenho 0.9.0 — lateral é preparação, barra é uma linha.
+ * Escala tipográfica menor na lateral, hierarquia clara, cor escassa:
+ * acento só em acorde, tom atual, ativo e ação principal. O resto é
+ * neutro; link e estrela não gritam mais.
+ */
+.app {
+  grid-template-columns: 264px minmax(0, 1fr);
+}
+.app.sidebar-rail {
+  grid-template-columns: 52px minmax(0, 1fr);
+}
+button:hover:not(:disabled) {
+  border-color: var(--muted);
+}
+button.link {
+  color: var(--muted);
+  min-height: 44px;
+  padding: 0 var(--space-1);
+}
+button.link:hover {
+  color: var(--text);
+}
+
+/* Ícone discreto, alvo confortável: 44px de área, desenho pequeno. */
+.icon-button {
+  background: none;
+  border: none;
+  color: var(--muted);
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  font-size: 1.05rem;
+  line-height: 1;
+  border-radius: var(--radius);
+}
+.icon-button:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--surface-2);
+  border-color: transparent;
+}
+.icon-button.spinning {
+  animation: folder-spin 900ms linear infinite;
+}
+@keyframes folder-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Lateral: coluna fixa, só a biblioteca rola. */
+.sidebar {
+  overflow: hidden;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-3) var(--space-2);
+  font-size: 0.875rem;
+}
+.sidebar-head {
+  min-height: 44px;
+}
+.sidebar h1 {
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 36px;
+}
+.section-title,
+.section-toggle {
+  margin: 0;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.section-toggle {
+  background: none;
+  border: none;
+  padding: 0 var(--space-1) 0 0;
+  min-height: 44px;
+  text-align: left;
+}
+.section-toggle:hover {
+  color: var(--text);
+  border-color: transparent;
+}
+.section-count {
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+/* Pasta: uma linha de status, ações em ícone ao lado. */
+.folder-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.4;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: var(--space-1);
+}
+.folder-line-text {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.folder-line.problem .folder-line-text {
+  white-space: normal;
+  color: var(--text);
+}
+.folder-reconnect {
+  min-height: 44px;
+  white-space: nowrap;
+}
+.sidebar-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: 40vh;
+  overflow-y: auto;
+  padding: var(--space-2);
+  background: var(--surface-2);
+  border-radius: var(--radius);
+  font-size: 0.8rem;
+}
+.panel-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-1);
+}
+.panel-actions button {
+  text-align: left;
+  background: none;
+  border: none;
+  color: var(--muted);
+  min-height: 44px;
+  padding: 0 var(--space-2);
+}
+.panel-actions button:hover {
+  color: var(--text);
+  background: var(--surface);
+  border-color: transparent;
+}
+
+/* Setlist compacto: linhas baixas, posição neutra, ativo no acento. */
+.setlist-empty {
+  margin: 0;
+  font-size: 0.8rem;
+}
+.setlist-list {
+  margin: 0;
+}
+.setlist-list li {
+  align-items: center;
+}
+.setlist-song {
+  padding: var(--space-1) var(--space-2);
+  min-height: 44px;
+  align-items: center;
+  font-size: 0.875rem;
+}
+.setlist-position {
+  color: var(--muted);
+  font-weight: 600;
+}
+.setlist-song.active .setlist-position {
+  color: var(--accent);
+  font-weight: 700;
+}
+.setlist-move {
+  min-width: 36px;
+  min-height: 44px;
+  font-size: 0.85rem;
+}
+
+/* Biblioteca: busca fixa, lista com rolagem própria. */
+.library-section {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.library-section .search {
+  padding: var(--space-2);
+  font-size: 0.875rem;
+  flex: none;
+}
+.library {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin-right: calc(-1 * var(--space-2));
+  padding-right: var(--space-2);
+}
+.library li {
+  align-items: center;
+}
+.song {
+  min-width: 0;
+  gap: 0;
+  padding: var(--space-1) var(--space-2);
+  min-height: 44px;
+  justify-content: center;
+}
+.song-title {
+  font-size: 0.875rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.song-meta {
+  font-size: 0.75rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.song-setlist {
+  color: var(--muted);
+  font-size: 0.8rem;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+}
+.song-setlist.in {
+  color: var(--text);
+  font-weight: 700;
+}
+.song.active .song-title {
+  color: var(--accent);
+}
+.song-remove {
+  min-width: 36px;
+  min-height: 44px;
+  padding: 0;
+}
+.library-empty {
+  font-size: 0.85rem;
+  padding: var(--space-2);
+}
+.paste-box textarea {
+  font-size: 0.85rem;
+}
+.add-menu {
+  position: relative;
+}
+.dropdown-menu {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  right: 0;
+  z-index: 30;
+  width: 15rem;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.4);
+}
+.dropdown-menu button {
+  text-align: left;
+  background: none;
+  border: none;
+  color: var(--text);
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  font-size: 0.875rem;
+}
+.dropdown-menu button:hover {
+  background: var(--surface);
+  border-color: transparent;
+}
+.add-menu-note {
+  padding: 0 var(--space-3) var(--space-2);
+  font-size: 0.78rem;
+}
+
+/* Rodapé fixo e discreto. */
+.sidebar-footer {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-1);
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.sidebar-footer .icon-button {
+  min-height: 36px;
+}
+.privacy-note,
+.shortcuts {
+  font-size: 0.78rem;
+}
+
+/* Barra superior: uma linha só, nunca empurra a cifra. */
+.toolbar {
+  position: relative;
+  flex-wrap: nowrap;
+  gap: var(--space-3);
+  min-height: 52px;
+  padding: 0 var(--space-3);
+  overflow: visible;
+}
+.toolbar-group {
+  flex-wrap: nowrap;
+  gap: var(--space-1);
+}
+.toolbar-spacer {
+  flex: 1;
+}
+.key-controls .control-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+  margin-left: var(--space-2);
+}
+.key-controls .control-label:first-child {
+  margin-left: 0;
+}
+.step-button {
+  background: none;
+  border: none;
+  color: var(--muted);
+  min-width: 40px;
+  min-height: 44px;
+  padding: 0;
+  font-size: 1.1rem;
+}
+.step-button:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--surface-2);
+  border-color: transparent;
+}
+.key-value {
+  font-size: 1.05rem;
+  min-width: 2ch;
+}
+.capo-value {
+  font-size: 1rem;
+  min-width: 1.5ch;
+}
+.key-context {
+  margin-left: var(--space-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 22rem;
+}
+@media (max-width: 1100px) {
+  .key-context {
+    display: none;
+  }
+}
+.appearance-wrap {
+  position: relative;
+}
+.appearance-panel {
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  right: 0;
+  z-index: 30;
+  width: 19rem;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.4);
+}
+.appearance-panel label {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-1);
+  font-size: 0.8rem;
+}
+.appearance-panel label.checkbox {
+  flex-direction: row;
+  align-items: center;
+  min-height: 44px;
+}
+.appearance-panel select,
+.appearance-panel input[type="range"] {
+  width: 100%;
+  min-height: 36px;
+}
+.toolbar .icon-button {
+  font-size: 1rem;
+}
+.app.stage-mode .appearance-wrap,
+.app.stage-mode .stage-hide {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .icon-button.spinning {
+    animation: none;
+  }
+}
+
+/* Reordenar é arrastar: item levantado, prévia com números já no
+   lugar novo, cursor de pegar. Sem setinha ocupando a linha. */
+.setlist-list li {
+  cursor: grab;
+}
+.setlist-list li:active {
+  cursor: grabbing;
+}
+.setlist-list li.dragging {
+  opacity: 0.55;
+  background: var(--surface-2);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.35);
+  outline: 1px dashed var(--muted);
+  outline-offset: -1px;
+}
+.setlist-grip {
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1;
+}
+.setlist-song {
+  cursor: grab;
+}

@@ -79,6 +79,29 @@ export function moveInSetlist(
 }
 
 /**
+ * Arrastar para a posição: o índice é o lugar final na ordem de tocar
+ * (0 = primeira). Fora da faixa, encosta na ponta; id que não existe
+ * ou posição igual devolve a lista como está.
+ */
+export function moveSetlistItemTo(
+  setlist: Setlist,
+  id: string,
+  targetIndex: number,
+): Setlist {
+  const index = setlist.indexOf(id);
+  if (index < 0 || !Number.isFinite(targetIndex)) return setlist;
+  const target = Math.max(
+    0,
+    Math.min(setlist.length - 1, Math.round(targetIndex)),
+  );
+  if (target === index) return setlist;
+  const next = [...setlist];
+  next.splice(index, 1);
+  next.splice(target, 0, id);
+  return next;
+}
+
+/**
  * Próxima ou anterior na ordem de tocar. Para nas pontas: depois da
  * última não volta para a primeira sem avisar, no meio da apresentação.
  * Se a música aberta não está no setlist, o gesto leva para a ponta

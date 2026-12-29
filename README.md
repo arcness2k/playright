@@ -41,14 +41,18 @@ lateral expandida.
   sequência, o atual destacado, clicável para trocar de música. No
   modo palco o trilho fica visível justamente para isso, sem sair do
   palco; expandir a partir dele volta à lateral completa. Fora do
-  palco, recolher é escolha lembrada ao reabrir. Adicionar cifra
-  (abrir `.txt` ou colar texto) mora recolhido no menu "Adicionar
-  cifra", porque é tarefa de preparação; a cifra de exemplo só
-  aparece com a biblioteca vazia.
+  palco, recolher é escolha lembrada ao reabrir. A lateral é
+  preparação enxuta: pasta numa linha de status, setlist compacto e
+  recolhível, biblioteca com busca fixa e rolagem própria, rodapé
+  discreto com versão e backup. Adicionar cifra (abrir `.txt`, colar
+  texto ou vincular pasta) mora no botão + do cabeçalho da
+  biblioteca; a cifra de exemplo só aparece com a biblioteca vazia.
+  A barra superior é uma linha só — tom e capo mandando, aparência
+  recolhida no botão Aa, ações em ícone — e nunca empurra a cifra.
 - Primeira abertura guiada e curta, como descrito acima; depois dela,
-  o convite para vincular a pasta mora no estado vazio e no menu
-  "Adicionar cifra", sem perseguir ninguém.
-- Pasta de cifras vinculada (Chrome/Edge): em "Adicionar cifra" →
+  o convite para vincular a pasta mora no estado vazio e no botão +
+  da biblioteca, sem perseguir ninguém.
+- Pasta de cifras vinculada (Chrome/Edge): no botão + da biblioteca →
   "Vincular pasta de cifras", escolha a pasta uma vez e ela alimenta a
   biblioteca sozinha — salve um `.txt` nela (subpastas entram) e, ao
   voltar para a aba, a música já está lá. Arquivo editado atualiza a
@@ -61,8 +65,10 @@ lateral expandida.
   própria pasta for ilegível, e aí a tela diz o motivo. O app só lê a
   pasta, nunca escreve nela. Limites do navegador, sem disfarce: não há vigia
   de pasta, então a releitura acontece ao abrir, ao voltar o foco e no
-  botão "Atualizar agora"; ao reabrir o navegador a permissão pode
-  pedir um clique em "Reconectar pasta". Firefox/Safari não têm
+  setinha circular ↻ ao lado da linha da pasta (girando enquanto lê);
+  ao reabrir o navegador a permissão pode pedir um clique em
+  "Reconectar". Detalhes, ignorados, trocar e desvincular moram no
+  menu ⋯ da linha da pasta. Firefox/Safari não têm
   vínculo contínuo: neles, "Importar pasta de cifras" importa de uma
   vez, com a mesma reconciliação (importar de novo atualiza, não
   duplica). O acesso à pasta mora atrás de uma interface própria
@@ -72,7 +78,9 @@ lateral expandida.
   leitura nativa com vigia de verdade — reconciliação, biblioteca e
   setlist sobrevivem intactos.
 - Setlist do dia: marque com ☆ as músicas da apresentação, na ordem de tocar,
-  reordene com ↑/↓, tire com × e limpe para a próxima apresentação — limpar não
+  reordene arrastando a música para a posição (a prévia mostra os números já
+  no lugar novo; no teclado, Alt+↑/↓ na música focada), tire com × e limpe
+  para a próxima apresentação — limpar não
   apaga música da biblioteca, e apagar uma música tira ela do setlist. O
   setlist fica salvo ao fechar e reabrir. Tocando, `PageDown`/`PageUp`
   trocam de música já na configuração lembrada de cada uma, com indicador
@@ -155,7 +163,7 @@ G                    D/F#
 
 ## Privacidade, backup e pendências de distribuição
 
-Versão atual: 0.8.1 (também visível no rodapé da biblioteca).
+Versão atual: 0.9.0 (também visível no rodapé da biblioteca).
 
 Privacidade, sem letra miúda: cifras, setlist, preparações e
 preferências ficam neste computador (armazenamento do navegador,
@@ -165,7 +173,7 @@ internet é a busca que a pessoa pedir com `Ctrl+G`/`Ctrl+P`, que abre
 Google/YouTube com artista e título da música aberta. A pasta de
 cifras é só lida, nunca escrita.
 
-Backup: em "Adicionar cifra" dá para exportar um arquivo com
+Backup: no menu ⋯ do rodapé da lateral dá para exportar um arquivo com
 biblioteca, preparações (tom, capo, fonte), setlist, tema e arquivos
 ignorados, e importar de volta mesclando sem apagar nada ou
 substituindo tudo com confirmação. Se o armazenamento do computador

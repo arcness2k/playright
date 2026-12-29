@@ -89,7 +89,7 @@ export function FirstRun({
         )}
         <p className="first-run-note">
           Sem pasta, você abre ou cola uma cifra de cada vez — e pode vincular a
-          pasta depois, em “Adicionar cifra”.
+          pasta depois, no botão + da biblioteca.
         </p>
         <input
           ref={folderInputRef}

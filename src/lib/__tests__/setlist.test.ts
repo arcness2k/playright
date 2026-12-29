@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   moveInSetlist,
+  moveSetlistItemTo,
   neighborInSetlist,
   removeFromSetlist,
   sanitizeSetlist,
@@ -29,6 +30,17 @@ describe("setlist do dia", () => {
     expect(moveInSetlist(setlist, "a", -1)).toBe(setlist);
     expect(moveInSetlist(setlist, "d", 1)).toBe(setlist);
     expect(moveInSetlist(setlist, "sumiu", 1)).toBe(setlist);
+  });
+
+  it("arrastar move para a posição final, encostando nas pontas", () => {
+    const setlist = ["a", "b", "c", "d"];
+    expect(moveSetlistItemTo(setlist, "a", 2)).toEqual(["b", "c", "a", "d"]);
+    expect(moveSetlistItemTo(setlist, "d", 0)).toEqual(["d", "a", "b", "c"]);
+    expect(moveSetlistItemTo(setlist, "b", 99)).toEqual(["a", "c", "d", "b"]);
+    expect(moveSetlistItemTo(setlist, "c", -5)).toEqual(["c", "a", "b", "d"]);
+    expect(moveSetlistItemTo(setlist, "b", 1)).toBe(setlist);
+    expect(moveSetlistItemTo(setlist, "sumiu", 0)).toBe(setlist);
+    expect(moveSetlistItemTo(setlist, "b", Number.NaN)).toBe(setlist);
   });
 
   it("apagar a música tira ela do setlist sem deixar buraco", () => {

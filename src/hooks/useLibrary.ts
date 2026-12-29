@@ -15,6 +15,7 @@ import {
   clearSetlistStorage,
   loadSetlist,
   moveInSetlist,
+  moveSetlistItemTo,
   neighborInSetlist,
   removeFromSetlist,
   saveSetlist,
@@ -278,7 +279,7 @@ export function useLibrary() {
       next.delete(path);
       saveIgnored(next);
       pushNotice(
-        `“${path}” volta a entrar na próxima leitura da pasta. “Atualizar agora” traz já.`,
+        `“${path}” volta a entrar na próxima leitura da pasta. A setinha ↻ ao lado da pasta traz já.`,
         { summary: true },
       );
     },
@@ -358,6 +359,11 @@ export function useLibrary() {
   const moveSetlistItem = useCallback(
     (id: string, delta: number) =>
       setSetlist((prev) => moveInSetlist(prev, id, delta)),
+    [],
+  );
+  const moveSetlistItemToPosition = useCallback(
+    (id: string, targetIndex: number) =>
+      setSetlist((prev) => moveSetlistItemTo(prev, id, targetIndex)),
     [],
   );
   const clearSetlist = useCallback(() => {
@@ -452,6 +458,7 @@ export function useLibrary() {
     changeCapo,
     toggleSetlist,
     moveSetlistItem,
+    moveSetlistItemToPosition,
     clearSetlist,
     stepInSetlist,
     importBackup,
