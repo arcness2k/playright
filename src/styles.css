@@ -376,7 +376,8 @@ button.link {
 .stage {
   position: relative;
   flex: 1;
-  overflow: auto;
+  /* Tela é tela: o que não coube vira próxima tela, nunca rolagem. */
+  overflow: hidden;
   padding: var(--space-4) var(--space-5);
   background: var(--bg);
 }
@@ -420,6 +421,16 @@ button.link {
     opacity: 1;
     transform: none;
   }
+}
+
+/* Página atual, discreta no canto: estado, não decoração. */
+.page-indicator {
+  position: absolute;
+  right: var(--space-4);
+  bottom: var(--space-3);
+  color: var(--muted);
+  font-size: var(--font-small);
+  pointer-events: none;
 }
 
 .sheet {

@@ -219,7 +219,7 @@ export function Sidebar({
       </ul>
       <p className="shortcuts">
         Ctrl+K/J tom · Alt+K/J capo · Ctrl+O abrir · Ctrl+Alt+O reabrir · Ctrl+G
-        Google · Ctrl+P YouTube · Espaço avançar
+        Google · Ctrl+P YouTube · Espaço próxima tela · Shift+Espaço volta
       </p>
     </aside>
   );

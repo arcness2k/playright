@@ -1,5 +1,10 @@
 import { describeTone, type KeyContext } from "../lib/chords";
-import type { Settings, Song, ThemeName } from "../lib/songs";
+import {
+  applyManualFontSize,
+  type Settings,
+  type Song,
+  type ThemeName,
+} from "../lib/songs";
 
 const THEMES: { value: ThemeName; label: string }[] = [
   { value: "escuro", label: "Escuro" },
@@ -14,7 +19,10 @@ interface ToolbarProps {
   settings: Settings;
   onSettingsChange: (settings: Settings) => void;
   fontSize: number;
-  doesNotFit: boolean;
+  /** Colunas que o sistema escolheu; ninguém seleciona coluna. */
+  columns: number;
+  pageCount: number;
+  autoPaginated: boolean;
   stageMode: boolean;
   onChangeTone: (delta: number) => void;
   onChangeCapo: (delta: number) => void;
@@ -30,7 +38,9 @@ export function Toolbar({
   settings,
   onSettingsChange,
   fontSize,
-  doesNotFit,
+  columns,
+  pageCount,
+  autoPaginated,
   stageMode,
   onChangeTone,
   onChangeCapo,
@@ -121,37 +131,19 @@ export function Toolbar({
           </select>
         </label>
         <label>
-          Colunas
-          <select
-            value={settings.columns}
-            onChange={(event) =>
-              onSettingsChange({
-                ...settings,
-                columns: Number(event.target.value),
-              })
-            }
-          >
-            {[1, 2, 3].map((count) => (
-              <option key={count} value={count}>
-                {count}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Fonte {fontSize}px
+          Fonte {settings.autoFit ? "automática" : "manual"} {fontSize}px ·{" "}
+          {columns} {columns === 1 ? "coluna" : "colunas"}
+          {pageCount > 1 ? ` · ${pageCount} telas` : ""}
           <input
             type="range"
             min={11}
             max={28}
-            value={settings.fontSize}
-            disabled={settings.autoFit}
+            value={fontSize}
             aria-label="Tamanho da fonte"
             onChange={(event) =>
-              onSettingsChange({
-                ...settings,
-                fontSize: Number(event.target.value),
-              })
+              onSettingsChange(
+                applyManualFontSize(settings, Number(event.target.value)),
+              )
             }
           />
         </label>
@@ -182,9 +174,9 @@ export function Toolbar({
           />
           Caber na tela
         </label>
-        {doesNotFit && (
+        {autoPaginated && (
           <span className="fit-warning">
-            Não coube inteira legível — Espaço avança.
+            Não coube legível numa tela — Espaço avança.
           </span>
         )}
       </div>

@@ -15,18 +15,23 @@ alto contraste, biblioteca de músicas salvas e controles visíveis.
   navegador (localStorage) com busca, lembrando tom e capo de cada música.
   Reabrir o app cai na última música aberta, e importar a mesma cifra de
   novo abre a salva em vez de criar cópia.
-- Música inteira em 1, 2 ou 3 colunas sem separar acorde da letra na
-  quebra de coluna, fonte monoespaçada e acorde como única cor viva da
-  tela. O canto mostra o tom que soa e a forma da mão com o capo
-  ("soando em A, forma de G com capo na 2ª casa"), não código.
+- Caber na tela é o padrão: a música inteira numa tela só, sem rolar,
+  com colunas e fonte escolhidas pelo sistema a partir da quantidade de
+  texto — ninguém seleciona coluna. Acorde nunca fica órfão no fim da
+  coluna ou da tela. Se a fonte manual não couber, a música pagina em
+  telas inteiras e a transição é a barra de espaço (Shift+Espaço volta),
+  com indicador de tela no canto. Fonte monoespaçada, acorde como única
+  cor viva da tela, e o canto mostra o tom que soa e a forma da mão com
+  o capo ("soando em A, forma de G com capo na 2ª casa"), não código.
 - Transposição de tom reconhecendo acordes (`E7M`, `F#m7`, `E/G#`, `B4`,
   `sus`, `dim`, `add` etc.) sem transpor palavras da letra. Capotraste
   mostra as formas a tocar com o capo na casa escolhida.
 - Temas: Escuro, Alto contraste, Claro e Azul clássico (fundo azul, letra
   branca, acordes amarelos, como no visualizador original).
-- Controles de tom, capo, colunas, tamanho e espaçamento da fonte, ajuste
-  automático para caber a música inteira na tela, modo palco, tela cheia,
-  edição do texto e download do `.txt` já transposto.
+- Controles de tom, capo, tamanho e espaçamento da fonte, modo palco,
+  tela cheia, edição do texto e download do `.txt` já transposto.
+  Arrastar a barra de fonte assume o manual na hora; religar "Caber na
+  tela" volta ao automático.
 
 ## Como rodar
 
@@ -60,7 +65,8 @@ npm run build
 | `Ctrl+Alt+O` | Reabrir o último arquivo aberto         |
 | `Ctrl+G`     | Buscar a cifra no Google                |
 | `Ctrl+P`     | Buscar a música no YouTube              |
-| `Espaço`     | Avançar a tela                          |
+| `Espaço`     | Próxima tela                            |
+| `Shift+Espaço` | Tela anterior                         |
 
 ## Formato da cifra
 

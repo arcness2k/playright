@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -9,11 +10,11 @@ import { EditBox } from "./components/EditBox";
 import { Sidebar } from "./components/Sidebar";
 import { Stage } from "./components/Stage";
 import { Toolbar } from "./components/Toolbar";
-import { useAutoFit } from "./hooks/useAutoFit";
 import { useLibrary } from "./hooks/useLibrary";
 import { useShortcuts } from "./hooks/useShortcuts";
+import { useStageSize } from "./hooks/useStageSize";
 import { keyContext, transposeText } from "./lib/chords";
-import { splitColumns } from "./lib/columns";
+import { advancePage, backPage, planLayout } from "./lib/layout";
 
 /** Arquivo de cifra é texto: acima disso não é cifra, é engano. */
 const MAX_FILE_BYTES = 2_000_000;
@@ -43,6 +44,7 @@ export default function App() {
   const [editText, setEditText] = useState("");
   const [editError, setEditError] = useState<string | null>(null);
   const [stageMode, setStageMode] = useState(false);
+  const [pageIndex, setPageIndex] = useState(0);
   const [fileError, setFileError] = useState<string | null>(null);
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -96,19 +98,6 @@ export default function App() {
     [current],
   );
 
-  const advanceScreen = useCallback(() => {
-    const stage = stageRef.current;
-    if (!stage) return;
-    // Frequente é seco; e quem pediu menos movimento não ganha rolagem suave.
-    const reduced = window.matchMedia(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
-    stage.scrollBy({
-      top: stage.clientHeight * 0.9,
-      behavior: reduced ? "auto" : "smooth",
-    });
-  }, []);
-
   const openFilePicker = useCallback(() => {
     fileInputRef.current?.click();
   }, []);
@@ -122,15 +111,6 @@ export default function App() {
     }
   }, [openText]);
 
-  useShortcuts({
-    changeTone,
-    changeCapo,
-    openFilePicker,
-    reopenLastFile,
-    searchWeb,
-    advanceScreen,
-  });
-
   // Formas exibidas: tom transposto menos a casa do capo.
   const displayText = useMemo(
     () =>
@@ -138,21 +118,67 @@ export default function App() {
     [current],
   );
   const lines = useMemo(() => displayText.split("\n"), [displayText]);
-  const columns = useMemo(
-    () => splitColumns(lines, settings.columns),
-    [lines, settings.columns],
-  );
   const keys = current
     ? keyContext(current.text, current.tone, current.capo)
     : null;
 
-  const { fontSize, doesNotFit } = useAutoFit(
-    stageRef,
-    current,
-    lines,
-    settings,
-    stageMode,
+  // O sistema escolhe colunas, fonte e telas pelo texto e pelo palco.
+  const stageSize = useStageSize(stageRef);
+  const layout = useMemo(
+    () =>
+      planLayout({
+        lines,
+        // Antes da primeira medida, um palco de notebook típico evita
+        // um piscar de fonte errada; a medida real chega no mesmo quadro.
+        width: stageSize?.width ?? 1000,
+        height: stageSize?.height ?? 650,
+        lineSpacing: settings.lineSpacing,
+        autoFit: settings.autoFit,
+        manualFontSize: settings.fontSize,
+      }),
+    [
+      lines,
+      stageSize,
+      settings.lineSpacing,
+      settings.autoFit,
+      settings.fontSize,
+    ],
   );
+  const pageCount = layout.pages.length;
+  const safePageIndex = Math.min(pageIndex, pageCount - 1);
+
+  // Trocar de música, tom, capo ou fonte recomeça da primeira tela:
+  // ninguém deve cair no meio da cifra sem ter pedido.
+  useEffect(() => {
+    setPageIndex(0);
+  }, [
+    currentId,
+    current?.tone,
+    current?.capo,
+    settings.fontSize,
+    settings.autoFit,
+    settings.lineSpacing,
+  ]);
+
+  // Transição entre telas é só o Espaço, seca e sem rolagem. Na última
+  // tela ele não faz nada: voltar ao início sem avisar, tocando ao
+  // vivo, é surpresa; quem quer voltar usa Shift+Espaço.
+  const advanceScreen = useCallback(() => {
+    setPageIndex((page) => advancePage(page, pageCount));
+  }, [pageCount]);
+  const backScreen = useCallback(() => {
+    setPageIndex((page) => backPage(page));
+  }, []);
+
+  useShortcuts({
+    changeTone,
+    changeCapo,
+    openFilePicker,
+    reopenLastFile,
+    searchWeb,
+    advanceScreen,
+    backScreen,
+  });
 
   const downloadTransposed = () => {
     if (!current) return;
@@ -216,8 +242,10 @@ export default function App() {
           keys={keys}
           settings={settings}
           onSettingsChange={setSettings}
-          fontSize={fontSize}
-          doesNotFit={doesNotFit}
+          fontSize={layout.fontSize}
+          columns={layout.columns}
+          pageCount={pageCount}
+          autoPaginated={layout.autoPaginated}
           stageMode={stageMode}
           onChangeTone={changeTone}
           onChangeCapo={changeCapo}
@@ -263,9 +291,11 @@ export default function App() {
           stageRef={stageRef}
           current={current}
           keys={keys}
-          columns={columns}
+          columns={layout.pages[safePageIndex]}
           settings={settings}
-          fontSize={fontSize}
+          fontSize={layout.fontSize}
+          pageIndex={safePageIndex}
+          pageCount={pageCount}
           onOpenFilePicker={openFilePicker}
           onPasteFromEmpty={() => {
             setStageMode(false);

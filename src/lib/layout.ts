@@ -1,0 +1,221 @@
+import { isChordLine, isSectionLine } from "./chords";
+import { splitColumns } from "./columns";
+
+/**
+ * Modelo de leitura do PlayRight (decisão de Vini, 2026-12-29):
+ * o padrão é a música inteira numa tela só, sem rolar — o sistema
+ * escolhe colunas e fonte pela quantidade de texto, ninguém seleciona
+ * coluna. Se a fonte manual não couber, a música pagina em telas
+ * inteiras e a transição é a barra de espaço, nunca rolagem.
+ *
+ * Tudo aqui é função pura: linhas + espaço real do palco + ajustes
+ * entram, plano de tela sai. Quem mede o palco é o hook; quem desenha
+ * é o Stage.
+ */
+
+/** Piso de leitura ao vivo: abaixo disso pagina em vez de encolher. */
+export const MIN_FIT_FONT = 12;
+export const MAX_FONT = 28;
+/**
+ * Teto de colunas: além de quatro, a coluna fica estreita demais para
+ * a linha de acordes típica num notebook e a leitura vira zigue-zague.
+ * Na prática a largura costuma barrar antes do teto.
+ */
+export const MAX_COLUMNS = 4;
+/** Respiro entre colunas, o mesmo --space-5 do CSS. */
+const COLUMN_GAP = 24;
+/** Largura de um caractere monoespaçado, em fração do tamanho da fonte. */
+const CHAR_WIDTH = 0.6;
+
+export interface LayoutPlan {
+  /** Fonte efetiva que vai para a tela. */
+  fontSize: number;
+  /** Colunas escolhidas pelo sistema, nunca pela pessoa. */
+  columns: number;
+  /** Páginas, cada uma já dividida em colunas de linhas. */
+  pages: string[][][];
+  /** Automático que não coube legível numa tela e precisou paginar. */
+  autoPaginated: boolean;
+}
+
+interface LayoutInput {
+  lines: string[];
+  /** Largura útil do palco, já sem o respiro lateral. */
+  width: number;
+  /** Altura útil do palco, já sem o respiro vertical. */
+  height: number;
+  lineSpacing: number;
+  autoFit: boolean;
+  /** Fonte escolhida na barra; só manda no manual. */
+  manualFontSize: number;
+}
+
+/** Linha de seção ocupa a linha mais o respiro acima dela. */
+function lineWeight(line: string, lineSpacing: number): number {
+  return isSectionLine(line) ? 1 + 0.6 / lineSpacing : 1;
+}
+
+function totalWeight(lines: string[], lineSpacing: number): number {
+  return lines.reduce((sum, line) => sum + lineWeight(line, lineSpacing), 0);
+}
+
+function longestLine(lines: string[]): number {
+  return Math.max(1, ...lines.map((line) => line.trimEnd().length));
+}
+
+/** Maior fonte que cabe com este número de colunas, sem piso nem teto. */
+function fontForColumns(
+  lines: string[],
+  columns: number,
+  width: number,
+  height: number,
+  lineSpacing: number,
+): number {
+  const weightPerColumn = totalWeight(lines, lineSpacing) / columns;
+  const byHeight = height / (weightPerColumn * lineSpacing);
+  const columnWidth = (width - (columns - 1) * COLUMN_GAP) / columns;
+  const byWidth = columnWidth / (longestLine(lines) * CHAR_WIDTH);
+  return Math.floor(Math.min(byHeight, byWidth));
+}
+
+/** Colunas cuja largura comporta a linha mais longa nesta fonte. */
+function widthFeasibleColumns(
+  lines: string[],
+  fontSize: number,
+  width: number,
+): number {
+  const needed = longestLine(lines) * CHAR_WIDTH * fontSize;
+  let feasible = 1;
+  for (let columns = 2; columns <= MAX_COLUMNS; columns += 1) {
+    const columnWidth = (width - (columns - 1) * COLUMN_GAP) / columns;
+    if (columnWidth >= needed) feasible = columns;
+  }
+  return feasible;
+}
+
+/**
+ * Colunas para uma fonte já decidida (manual, ou piso do automático):
+ * a menor quantidade que ainda põe a música numa tela só; se nenhuma
+ * põe, a maior que a largura comporta, e o resto pagina.
+ */
+function columnsForFont(
+  lines: string[],
+  fontSize: number,
+  width: number,
+  height: number,
+  lineSpacing: number,
+): number {
+  const feasible = widthFeasibleColumns(lines, fontSize, width);
+  const capacityPerColumn = Math.max(
+    1,
+    Math.floor(height / (fontSize * lineSpacing)),
+  );
+  const weight = totalWeight(lines, lineSpacing);
+  for (let columns = 1; columns <= feasible; columns += 1) {
+    if (weight / columns <= capacityPerColumn) return columns;
+  }
+  return feasible;
+}
+
+/**
+ * Corta as linhas em páginas que cabem na altura, sem separar o que se
+ * lê junto: página não termina em linha de acordes com a letra na
+ * próxima, nem em título de seção separado do bloco. O corte recua,
+ * como nas colunas. Linha em branco no fim da cifra não cria página.
+ */
+export function paginate(
+  lines: string[],
+  maxWeightPerPage: number,
+  lineSpacing: number,
+): string[][] {
+  const trimmed = [...lines];
+  while (trimmed.length > 0 && trimmed[trimmed.length - 1].trim() === "") {
+    trimmed.pop();
+  }
+  if (trimmed.length === 0) return [[]];
+
+  const pages: string[][] = [];
+  let start = 0;
+  while (start < trimmed.length) {
+    let end = start;
+    let weight = 0;
+    while (end < trimmed.length) {
+      const next = lineWeight(trimmed[end], lineSpacing);
+      if (end > start && weight + next > maxWeightPerPage) break;
+      weight += next;
+      end += 1;
+    }
+    // Recua o corte enquanto a última linha da página pedir a seguinte.
+    while (
+      end - start > 1 &&
+      end < trimmed.length &&
+      (isChordLine(trimmed[end - 1]) || isSectionLine(trimmed[end - 1]))
+    ) {
+      end -= 1;
+    }
+    pages.push(trimmed.slice(start, end));
+    start = end;
+  }
+  return pages;
+}
+
+/**
+ * Espaço avança e para na última tela: voltar ao início sem avisar,
+ * tocando ao vivo, é surpresa. Quem quer voltar usa Shift+Espaço.
+ */
+export function advancePage(page: number, pageCount: number): number {
+  return Math.min(page + 1, Math.max(0, pageCount - 1));
+}
+
+export function backPage(page: number): number {
+  return Math.max(page - 1, 0);
+}
+
+/** Plano completo da tela: fonte, colunas e páginas já divididas. */
+export function planLayout(input: LayoutInput): LayoutPlan {
+  const { lines, width, height, lineSpacing, autoFit, manualFontSize } = input;
+
+  let fontSize: number;
+  let columns: number;
+  let autoPaginated = false;
+
+  if (autoFit) {
+    // A maior fonte legível que põe a música inteira numa tela;
+    // empate fica com menos colunas, leitura mais simples.
+    let bestFont = -Infinity;
+    let bestColumns = 1;
+    for (let candidate = 1; candidate <= MAX_COLUMNS; candidate += 1) {
+      const font = Math.min(
+        MAX_FONT,
+        fontForColumns(lines, candidate, width, height, lineSpacing),
+      );
+      if (font > bestFont) {
+        bestFont = font;
+        bestColumns = candidate;
+      }
+    }
+    if (bestFont >= MIN_FIT_FONT) {
+      fontSize = bestFont;
+      columns = bestColumns;
+    } else {
+      // Nem no piso coube: mantém o piso e pagina, avisando na tela.
+      fontSize = MIN_FIT_FONT;
+      columns = columnsForFont(lines, fontSize, width, height, lineSpacing);
+      autoPaginated = true;
+    }
+  } else {
+    fontSize = manualFontSize;
+    columns = columnsForFont(lines, fontSize, width, height, lineSpacing);
+  }
+
+  const capacityPerColumn = Math.max(
+    1,
+    Math.floor(height / (fontSize * lineSpacing)),
+  );
+  const pages = paginate(lines, capacityPerColumn * columns, lineSpacing).map(
+    (page) => splitColumns(page, columns),
+  );
+  if (pages.length === 1) autoPaginated = false;
+
+  return { fontSize, columns, pages, autoPaginated };
+}

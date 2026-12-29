@@ -14,7 +14,6 @@ export type ThemeName = "escuro" | "alto-contraste" | "claro" | "azul-classico";
 
 export interface Settings {
   theme: ThemeName;
-  columns: number;
   fontSize: number;
   lineSpacing: number;
   autoFit: boolean;
@@ -22,7 +21,6 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: "escuro",
-  columns: 2,
   fontSize: 17,
   lineSpacing: 1.35,
   autoFit: true,
@@ -74,11 +72,23 @@ export function sanitizeSongs(value: unknown): Song[] {
         typeof record.capo === "number" && Number.isFinite(record.capo)
           ? clamp(Math.round(record.capo), 0, 11)
           : 0,
-      updatedAt:
-        typeof record.updatedAt === "number" ? record.updatedAt : 0,
+      updatedAt: typeof record.updatedAt === "number" ? record.updatedAt : 0,
     });
   }
   return songs;
+}
+
+/**
+ * Mexer na barra de fonte é intenção manual e vale na hora: o tamanho
+ * escolhido manda e o "caber na tela" desliga, em vez de a barra ficar
+ * morta ou o sistema brigar com a pessoa. Religar o automático é um
+ * gesto separado, no checkbox.
+ */
+export function applyManualFontSize(
+  settings: Settings,
+  fontSize: number,
+): Settings {
+  return { ...settings, fontSize: clamp(fontSize, 11, 28), autoFit: false };
 }
 
 export function sanitizeSettings(value: unknown): Settings {
@@ -88,10 +98,9 @@ export function sanitizeSettings(value: unknown): Settings {
     theme: THEME_NAMES.includes(record.theme as ThemeName)
       ? (record.theme as ThemeName)
       : DEFAULT_SETTINGS.theme,
-    columns:
-      typeof record.columns === "number"
-        ? clamp(Math.round(record.columns), 1, 3)
-        : DEFAULT_SETTINGS.columns,
+    // Ajuste antigo guardava colunas escolhidas à mão; hoje quem escolhe
+    // é o sistema, pela quantidade de texto. O campo velho é ignorado,
+    // sem apagar o resto: manual continua manual, automático continua.
     fontSize:
       typeof record.fontSize === "number"
         ? clamp(record.fontSize, 11, 28)
@@ -159,8 +168,7 @@ export function saveLastSongId(id: string | null): void {
  * bordas e quebras de linha do Windows não contam como diferença).
  */
 export function findExistingSong(songs: Song[], text: string): Song | null {
-  const normalize = (value: string) =>
-    value.replace(/\r\n/g, "\n").trim();
+  const normalize = (value: string) => value.replace(/\r\n/g, "\n").trim();
   const target = normalize(text);
   return songs.find((song) => normalize(song.text) === target) ?? null;
 }

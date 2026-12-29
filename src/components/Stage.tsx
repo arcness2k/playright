@@ -36,9 +36,12 @@ interface StageProps {
   stageRef: RefObject<HTMLElement>;
   current: Song | null;
   keys: KeyContext | null;
+  /** Colunas da tela atual, já escolhidas pelo sistema. */
   columns: string[][];
   settings: Settings;
   fontSize: number;
+  pageIndex: number;
+  pageCount: number;
   onOpenFilePicker: () => void;
   onPasteFromEmpty: () => void;
   onOpenText: (text: string, fallbackTitle: string) => void;
@@ -51,6 +54,8 @@ export function Stage({
   columns,
   settings,
   fontSize,
+  pageIndex,
+  pageCount,
   onOpenFilePicker,
   onPasteFromEmpty,
   onOpenText,
@@ -78,7 +83,7 @@ export function Stage({
           <div
             className="sheet"
             style={{
-              gridTemplateColumns: `repeat(${settings.columns}, minmax(0, 1fr))`,
+              gridTemplateColumns: `repeat(${columns.length}, minmax(0, 1fr))`,
             }}
           >
             {columns.map((column, index) => (
@@ -89,6 +94,12 @@ export function Stage({
               </div>
             ))}
           </div>
+          {pageCount > 1 && (
+            <div className="page-indicator" aria-live="polite">
+              Tela {pageIndex + 1} de {pageCount}
+              {pageIndex + 1 < pageCount ? " · Espaço avança" : ""}
+            </div>
+          )}
         </>
       ) : (
         <div className="empty-stage">

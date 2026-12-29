@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { clampTone, describeTone, keyContext } from "../chords";
 import { splitColumns } from "../columns";
 import {
+  applyManualFontSize,
   DEFAULT_SETTINGS,
   findExistingSong,
   sanitizeSettings,
@@ -116,23 +117,40 @@ describe("biblioteca saneada e sem cópia", () => {
     expect(
       sanitizeSettings({
         theme: "neon",
+        // Ajuste antigo com colunas manuais: ignorado, sem quebrar o resto.
         columns: 9,
         fontSize: 99,
         lineSpacing: 0.5,
-        autoFit: "sim",
+        autoFit: false,
       }),
     ).toEqual({
       theme: DEFAULT_SETTINGS.theme,
-      columns: 3,
       fontSize: 28,
       lineSpacing: 1.05,
-      autoFit: DEFAULT_SETTINGS.autoFit,
+      // Quem tinha manual continua manual na migração.
+      autoFit: false,
     });
     expect(sanitizeSettings(null)).toEqual(DEFAULT_SETTINGS);
   });
 
+  it("mexer na barra de fonte assume o manual e desliga o caber na tela", () => {
+    const automatic = { ...DEFAULT_SETTINGS, fontSize: 17, autoFit: true };
+    expect(applyManualFontSize(automatic, 22)).toEqual({
+      ...automatic,
+      fontSize: 22,
+      autoFit: false,
+    });
+    // Fora da faixa da barra, limita em vez de guardar tamanho impossível.
+    expect(applyManualFontSize(automatic, 99).fontSize).toBe(28);
+    expect(applyManualFontSize(automatic, 4).fontSize).toBe(11);
+    // O resto dos ajustes não é tocado.
+    expect(applyManualFontSize(automatic, 20).theme).toBe(automatic.theme);
+  });
+
   it("acha a mesma cifra importada de novo, ignorando bordas e CRLF", () => {
-    expect(findExistingSong([song], `\r\n${song.text.replace(/\n/g, "\r\n")}\n`)).toBe(song);
+    expect(
+      findExistingSong([song], `\r\n${song.text.replace(/\n/g, "\r\n")}\n`),
+    ).toBe(song);
     expect(findExistingSong([song], "Outra cifra")).toBeNull();
   });
 });

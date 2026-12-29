@@ -7,6 +7,7 @@ interface ShortcutActions {
   reopenLastFile: () => void;
   searchWeb: (site: "google" | "youtube") => void;
   advanceScreen: () => void;
+  backScreen: () => void;
 }
 
 /** Atalhos do visualizador original, preservados. */
@@ -18,17 +19,24 @@ export function useShortcuts(actions: ShortcutActions) {
     reopenLastFile,
     searchWeb,
     advanceScreen,
+    backScreen,
   } = actions;
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement;
-      if (
+      // Digitando em campo, atalho não dispara. Barra de fonte e
+      // caixinha não são digitação: depois de arrastar a fonte, o
+      // Espaço precisa continuar virando a tela.
+      const typing =
         target.tagName === "TEXTAREA" ||
-        target.tagName === "INPUT" ||
-        target.tagName === "SELECT"
-      )
-        return;
+        target.tagName === "SELECT" ||
+        target.isContentEditable ||
+        (target.tagName === "INPUT" &&
+          !["range", "checkbox", "radio"].includes(
+            (target as HTMLInputElement).type,
+          ));
+      if (typing) return;
       const key = event.key.toLowerCase();
       if (event.ctrlKey && event.altKey && key === "o") {
         event.preventDefault();
@@ -55,14 +63,17 @@ export function useShortcuts(actions: ShortcutActions) {
         event.preventDefault();
         searchWeb("youtube");
       } else if (event.key === " ") {
+        // Transição entre telas é só o Espaço; Shift volta.
         event.preventDefault();
-        advanceScreen();
+        if (event.shiftKey) backScreen();
+        else advanceScreen();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     advanceScreen,
+    backScreen,
     changeCapo,
     changeTone,
     openFilePicker,
