@@ -6,7 +6,7 @@ import {
   isSectionLine,
   type KeyContext,
 } from "../lib/chords";
-import { EXAMPLE_SONG, type Settings, type Song } from "../lib/songs";
+import { EXAMPLE_SONG, type Song } from "../lib/songs";
 
 /** Renderiza uma linha destacando acordes e seções. Texto é dado, nunca HTML. */
 function SheetLine({ line }: { line: string }) {
@@ -38,10 +38,18 @@ interface StageProps {
   keys: KeyContext | null;
   /** Colunas da tela atual, já escolhidas pelo sistema. */
   columns: string[][];
-  settings: Settings;
+  lineSpacing: number;
   fontSize: number;
+  /** Posição no setlist do dia, quando a música aberta está nele. */
+  setlistInfo: {
+    index: number;
+    total: number;
+    nextTitle: string | null;
+  } | null;
   pageIndex: number;
   pageCount: number;
+  /** Biblioteca vazia: só aí o exemplo aparece, como orientação. */
+  libraryEmpty: boolean;
   onOpenFilePicker: () => void;
   onPasteFromEmpty: () => void;
   onOpenText: (text: string, fallbackTitle: string) => void;
@@ -52,10 +60,12 @@ export function Stage({
   current,
   keys,
   columns,
-  settings,
+  lineSpacing,
   fontSize,
+  setlistInfo,
   pageIndex,
   pageCount,
+  libraryEmpty,
   onOpenFilePicker,
   onPasteFromEmpty,
   onOpenText,
@@ -64,7 +74,7 @@ export function Stage({
     <section
       ref={stageRef}
       className="stage"
-      style={{ fontSize, lineHeight: settings.lineSpacing }}
+      style={{ fontSize, lineHeight: lineSpacing }}
     >
       {current ? (
         <>
@@ -94,6 +104,14 @@ export function Stage({
               </div>
             ))}
           </div>
+          {setlistInfo && (
+            <div className="setlist-indicator" aria-live="polite">
+              Setlist {setlistInfo.index + 1} de {setlistInfo.total}
+              {setlistInfo.nextTitle
+                ? ` · próxima: ${setlistInfo.nextTitle}`
+                : " · última do setlist"}
+            </div>
+          )}
           {pageCount > 1 && (
             <div className="page-indicator" aria-live="polite">
               Tela {pageIndex + 1} de {pageCount}
@@ -105,9 +123,8 @@ export function Stage({
         <div className="empty-stage">
           <h2>Nenhuma cifra aberta</h2>
           <p>
-            Abra um arquivo .txt, cole o texto de uma cifra ou veja o exemplo
-            para conhecer a tela. O que você abrir fica na biblioteca, com tom e
-            capo lembrados.
+            Abra um arquivo .txt ou cole o texto de uma cifra. O que você abrir
+            fica na biblioteca, com tom, capo e exibição lembrados.
           </p>
           <div className="empty-actions">
             <button
@@ -120,12 +137,15 @@ export function Stage({
             <button type="button" onClick={onPasteFromEmpty}>
               Colar cifra
             </button>
-            <button
-              type="button"
-              onClick={() => onOpenText(EXAMPLE_SONG, "Canção Inventada")}
-            >
-              Exemplo
-            </button>
+            {libraryEmpty && (
+              <button
+                type="button"
+                className="link"
+                onClick={() => onOpenText(EXAMPLE_SONG, "Canção Inventada")}
+              >
+                Ver uma cifra de exemplo
+              </button>
+            )}
           </div>
         </div>
       )}

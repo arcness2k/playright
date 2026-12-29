@@ -1,5 +1,4 @@
 import { isChordLine, isSectionLine } from "./chords";
-import { splitColumns } from "./columns";
 
 /**
  * Modelo de leitura do PlayRight (decisão de Vini, 2026-12-29):
@@ -30,7 +29,11 @@ const CHAR_WIDTH = 0.6;
 export interface LayoutPlan {
   /** Fonte efetiva que vai para a tela. */
   fontSize: number;
-  /** Colunas escolhidas pelo sistema, nunca pela pessoa. */
+  /**
+   * Máximo de colunas numa tela da música, escolhido pelo sistema,
+   * nunca pela pessoa. A última tela pode usar menos: só as que o
+   * resto do texto exige.
+   */
   columns: number;
   /** Páginas, cada uma já dividida em colunas de linhas. */
   pages: string[][][];
@@ -118,34 +121,42 @@ function columnsForFont(
 }
 
 /**
- * Corta as linhas em páginas que cabem na altura, sem separar o que se
- * lê junto: página não termina em linha de acordes com a letra na
- * próxima, nem em título de seção separado do bloco. O corte recua,
- * como nas colunas. Linha em branco no fim da cifra não cria página.
+ * O texto corrido flui enchendo a altura da coluna antes de abrir a
+ * próxima, tela a tela (correção de Vini, 2026-12-29): nada de
+ * equilibrar o resto pelas colunas da tela anterior — se sobraram
+ * cinco linhas na última tela, é uma coluna só; se sobrou uma coluna
+ * e meia, são duas, com a primeira cheia. O número de colunas de cada
+ * tela é o que o resto daquela tela exige, até o máximo que a largura
+ * comporta. Coluna não termina em linha de acordes com a letra na
+ * próxima, nem em título de seção separado do bloco: o corte recua,
+ * inclusive na virada de tela. Linha em branco no fim da cifra não
+ * cria tela vazia.
  */
-export function paginate(
+export function flowPages(
   lines: string[],
-  maxWeightPerPage: number,
+  capacityPerColumn: number,
+  maxColumns: number,
   lineSpacing: number,
-): string[][] {
+): string[][][] {
   const trimmed = [...lines];
   while (trimmed.length > 0 && trimmed[trimmed.length - 1].trim() === "") {
     trimmed.pop();
   }
-  if (trimmed.length === 0) return [[]];
+  if (trimmed.length === 0) return [[[]]];
 
-  const pages: string[][] = [];
+  const capacity = Math.max(1, capacityPerColumn);
+  const columns: string[][] = [];
   let start = 0;
   while (start < trimmed.length) {
     let end = start;
     let weight = 0;
     while (end < trimmed.length) {
       const next = lineWeight(trimmed[end], lineSpacing);
-      if (end > start && weight + next > maxWeightPerPage) break;
+      if (end > start && weight + next > capacity) break;
       weight += next;
       end += 1;
     }
-    // Recua o corte enquanto a última linha da página pedir a seguinte.
+    // Recua o corte enquanto a última linha da coluna pedir a seguinte.
     while (
       end - start > 1 &&
       end < trimmed.length &&
@@ -153,8 +164,13 @@ export function paginate(
     ) {
       end -= 1;
     }
-    pages.push(trimmed.slice(start, end));
+    columns.push(trimmed.slice(start, end));
     start = end;
+  }
+
+  const pages: string[][][] = [];
+  for (let index = 0; index < columns.length; index += maxColumns) {
+    pages.push(columns.slice(index, index + maxColumns));
   }
   return pages;
 }
@@ -176,7 +192,7 @@ export function planLayout(input: LayoutInput): LayoutPlan {
   const { lines, width, height, lineSpacing, autoFit, manualFontSize } = input;
 
   let fontSize: number;
-  let columns: number;
+  let maxColumns: number;
   let autoPaginated = false;
 
   if (autoFit) {
@@ -196,26 +212,26 @@ export function planLayout(input: LayoutInput): LayoutPlan {
     }
     if (bestFont >= MIN_FIT_FONT) {
       fontSize = bestFont;
-      columns = bestColumns;
+      maxColumns = bestColumns;
     } else {
       // Nem no piso coube: mantém o piso e pagina, avisando na tela.
       fontSize = MIN_FIT_FONT;
-      columns = columnsForFont(lines, fontSize, width, height, lineSpacing);
+      maxColumns = columnsForFont(lines, fontSize, width, height, lineSpacing);
       autoPaginated = true;
     }
   } else {
     fontSize = manualFontSize;
-    columns = columnsForFont(lines, fontSize, width, height, lineSpacing);
+    maxColumns = columnsForFont(lines, fontSize, width, height, lineSpacing);
   }
 
   const capacityPerColumn = Math.max(
     1,
     Math.floor(height / (fontSize * lineSpacing)),
   );
-  const pages = paginate(lines, capacityPerColumn * columns, lineSpacing).map(
-    (page) => splitColumns(page, columns),
-  );
+  const pages = flowPages(lines, capacityPerColumn, maxColumns, lineSpacing);
   if (pages.length === 1) autoPaginated = false;
+  // A barra anuncia o máximo que uma tela usa; a última pode usar menos.
+  const columns = Math.max(1, ...pages.map((page) => page.length));
 
   return { fontSize, columns, pages, autoPaginated };
 }

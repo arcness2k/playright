@@ -3,6 +3,7 @@ import {
   applyManualFontSize,
   type Settings,
   type Song,
+  type SongDisplay,
   type ThemeName,
 } from "../lib/songs";
 
@@ -18,8 +19,11 @@ interface ToolbarProps {
   keys: KeyContext | null;
   settings: Settings;
   onSettingsChange: (settings: Settings) => void;
+  /** Exibição lembrada da música aberta; ajustar aqui é só dela. */
+  display: SongDisplay;
+  onDisplayChange: (display: SongDisplay) => void;
   fontSize: number;
-  /** Colunas que o sistema escolheu; ninguém seleciona coluna. */
+  /** Máximo de colunas numa tela; a última pode usar menos. */
   columns: number;
   pageCount: number;
   autoPaginated: boolean;
@@ -37,6 +41,8 @@ export function Toolbar({
   keys,
   settings,
   onSettingsChange,
+  display,
+  onDisplayChange,
   fontSize,
   columns,
   pageCount,
@@ -131,7 +137,8 @@ export function Toolbar({
           </select>
         </label>
         <label>
-          Fonte {settings.autoFit ? "automática" : "manual"} {fontSize}px ·{" "}
+          Fonte {display.autoFit ? "automática" : "manual"} {fontSize}px ·{" "}
+          {pageCount > 1 && columns > 1 ? "até " : ""}
           {columns} {columns === 1 ? "coluna" : "colunas"}
           {pageCount > 1 ? ` · ${pageCount} telas` : ""}
           <input
@@ -139,10 +146,11 @@ export function Toolbar({
             min={11}
             max={28}
             value={fontSize}
-            aria-label="Tamanho da fonte"
+            aria-label="Tamanho da fonte desta música"
+            disabled={!current}
             onChange={(event) =>
-              onSettingsChange(
-                applyManualFontSize(settings, Number(event.target.value)),
+              onDisplayChange(
+                applyManualFontSize(display, Number(event.target.value)),
               )
             }
           />
@@ -154,11 +162,12 @@ export function Toolbar({
             min={1.05}
             max={1.8}
             step={0.05}
-            value={settings.lineSpacing}
-            aria-label="Espaçamento entre linhas"
+            value={display.lineSpacing}
+            aria-label="Espaçamento entre linhas desta música"
+            disabled={!current}
             onChange={(event) =>
-              onSettingsChange({
-                ...settings,
+              onDisplayChange({
+                ...display,
                 lineSpacing: Number(event.target.value),
               })
             }
@@ -167,9 +176,10 @@ export function Toolbar({
         <label className="checkbox">
           <input
             type="checkbox"
-            checked={settings.autoFit}
+            checked={display.autoFit}
+            disabled={!current}
             onChange={(event) =>
-              onSettingsChange({ ...settings, autoFit: event.target.checked })
+              onDisplayChange({ ...display, autoFit: event.target.checked })
             }
           />
           Caber na tela

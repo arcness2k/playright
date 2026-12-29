@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { clampTone, describeTone, keyContext } from "../chords";
-import { splitColumns } from "../columns";
 import {
   applyManualFontSize,
+  DEFAULT_DISPLAY,
   DEFAULT_SETTINGS,
   findExistingSong,
+  legacyDisplayFromSettings,
   sanitizeSettings,
   sanitizeSongs,
+  updateSong,
   type Song,
 } from "../songs";
 
@@ -53,39 +55,6 @@ describe("contexto do tom", () => {
   });
 });
 
-describe("colunas sem quebrar o bloco", () => {
-  it("não deixa acorde órfão no fim da coluna", () => {
-    const lines = [
-      "G",
-      "  letra um",
-      "D",
-      "  letra dois",
-      "Em",
-      "  letra três",
-    ];
-    const columns = splitColumns(lines, 2);
-    expect(columns).toHaveLength(2);
-    // O corte natural seria após "D"; recua para a letra acompanhar.
-    expect(columns[0]).toEqual(["G", "  letra um"]);
-    expect(columns.flat()).toEqual(lines);
-  });
-
-  it("não descola o título da seção do bloco", () => {
-    const lines = ["linha a", "linha b", "[Refrão]", "G", "  letra", "fim"];
-    const columns = splitColumns(lines, 2);
-    expect(columns[0]).toEqual(["linha a", "linha b"]);
-    expect(columns[1][0]).toBe("[Refrão]");
-    expect(columns.flat()).toEqual(lines);
-  });
-
-  it("uma coluna devolve tudo; nenhuma linha se perde", () => {
-    const lines = ["a", "b", "c"];
-    expect(splitColumns(lines, 1)).toEqual([lines]);
-    expect(splitColumns(lines, 3).flat()).toEqual(lines);
-    expect(splitColumns([], 2).flat()).toEqual([]);
-  });
-});
-
 describe("biblioteca saneada e sem cópia", () => {
   const song: Song = {
     id: "1",
@@ -94,6 +63,7 @@ describe("biblioteca saneada e sem cópia", () => {
     text: "Artista - Música\nTom: G\n\nG\n  Letra",
     tone: 2,
     capo: 2,
+    display: { fontSize: 15, lineSpacing: 1.2, autoFit: false },
     updatedAt: 1,
   };
 
@@ -113,28 +83,63 @@ describe("biblioteca saneada e sem cópia", () => {
     expect(sanitizeSongs("não é lista")).toEqual([]);
   });
 
-  it("saneia ajustes fora da faixa ou de tema inexistente", () => {
-    expect(
-      sanitizeSettings({
-        theme: "neon",
-        // Ajuste antigo com colunas manuais: ignorado, sem quebrar o resto.
-        columns: 9,
-        fontSize: 99,
-        lineSpacing: 0.5,
-        autoFit: false,
-      }),
-    ).toEqual({
+  it("tema é global; tema inexistente volta ao padrão", () => {
+    expect(sanitizeSettings({ theme: "neon" })).toEqual({
       theme: DEFAULT_SETTINGS.theme,
-      fontSize: 28,
-      lineSpacing: 1.05,
-      // Quem tinha manual continua manual na migração.
-      autoFit: false,
     });
+    expect(sanitizeSettings({ theme: "claro" })).toEqual({ theme: "claro" });
     expect(sanitizeSettings(null)).toEqual(DEFAULT_SETTINGS);
   });
 
+  it("música antiga herda a configuração global que valia para todas", () => {
+    const legacy = legacyDisplayFromSettings({
+      theme: "escuro",
+      columns: 9,
+      fontSize: 99,
+      lineSpacing: 0.5,
+      autoFit: false,
+    });
+    // Fora da faixa saneia; quem tinha manual continua manual.
+    expect(legacy).toEqual({ fontSize: 28, lineSpacing: 1.05, autoFit: false });
+
+    const old = { id: "velha", title: "Velha", text: "G\n  Letra", tone: 1 };
+    const [migrated] = sanitizeSongs([old], legacy);
+    expect(migrated.display).toEqual(legacy);
+    expect(migrated.tone).toBe(1);
+
+    // Sem configuração antiga, herda o padrão (caber na tela).
+    expect(sanitizeSongs([old])[0].display).toEqual(DEFAULT_DISPLAY);
+    // Música que já tem a sua não é sobrescrita pela herança.
+    expect(sanitizeSongs([song], legacy)[0].display).toEqual(song.display);
+  });
+
+  it("configuração de uma música não vaza para outra", () => {
+    const other: Song = {
+      ...song,
+      id: "2",
+      title: "Outra",
+      display: { fontSize: 20, lineSpacing: 1.5, autoFit: true },
+    };
+    const prepared = updateSong([song, other], "1", {
+      display: applyManualFontSize(song.display, 24),
+      tone: 3,
+      capo: 1,
+    });
+    expect(prepared[0].display).toEqual({
+      fontSize: 24,
+      lineSpacing: 1.2,
+      autoFit: false,
+    });
+    // A outra volta intacta, mesma referência: nada vazou.
+    expect(prepared[1]).toBe(other);
+    // Voltar à primeira restaura exatamente como ele deixou.
+    const back = updateSong(prepared, "2", { tone: -1 });
+    expect(back[0].display.fontSize).toBe(24);
+    expect(back[0].tone).toBe(3);
+  });
+
   it("mexer na barra de fonte assume o manual e desliga o caber na tela", () => {
-    const automatic = { ...DEFAULT_SETTINGS, fontSize: 17, autoFit: true };
+    const automatic = { ...DEFAULT_DISPLAY, fontSize: 17, autoFit: true };
     expect(applyManualFontSize(automatic, 22)).toEqual({
       ...automatic,
       fontSize: 22,
@@ -143,8 +148,10 @@ describe("biblioteca saneada e sem cópia", () => {
     // Fora da faixa da barra, limita em vez de guardar tamanho impossível.
     expect(applyManualFontSize(automatic, 99).fontSize).toBe(28);
     expect(applyManualFontSize(automatic, 4).fontSize).toBe(11);
-    // O resto dos ajustes não é tocado.
-    expect(applyManualFontSize(automatic, 20).theme).toBe(automatic.theme);
+    // O resto da exibição da música não é tocado.
+    expect(applyManualFontSize(automatic, 20).lineSpacing).toBe(
+      automatic.lineSpacing,
+    );
   });
 
   it("acha a mesma cifra importada de novo, ignorando bordas e CRLF", () => {

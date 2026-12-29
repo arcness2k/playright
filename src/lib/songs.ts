@@ -1,3 +1,20 @@
+/**
+ * Como esta música aparece na tela. É da música, não do app: preparar
+ * o setlist é deixar cada uma do seu jeito, e trocar de música não
+ * pode arrastar a configuração da anterior.
+ */
+export interface SongDisplay {
+  fontSize: number;
+  lineSpacing: number;
+  autoFit: boolean;
+}
+
+export const DEFAULT_DISPLAY: SongDisplay = {
+  fontSize: 17,
+  lineSpacing: 1.35,
+  autoFit: true,
+};
+
 export interface Song {
   id: string;
   title: string;
@@ -7,23 +24,24 @@ export interface Song {
   tone: number;
   /** Casa do capotraste lembrada para esta música. */
   capo: number;
+  /** Fonte, espaçamento e caber-na-tela lembrados para esta música. */
+  display: SongDisplay;
   updatedAt: number;
 }
 
 export type ThemeName = "escuro" | "alto-contraste" | "claro" | "azul-classico";
 
+/**
+ * O que continua global é só o tema: ele é do ambiente (luz do lugar,
+ * contraste do projetor), não da música. Trocar de música no meio do
+ * culto não pode trocar a cara da tela.
+ */
 export interface Settings {
   theme: ThemeName;
-  fontSize: number;
-  lineSpacing: number;
-  autoFit: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: "escuro",
-  fontSize: 17,
-  lineSpacing: 1.35,
-  autoFit: true,
 };
 
 const SONGS_KEY = "playright-songs-v1";
@@ -46,7 +64,37 @@ function clamp(value: number, min: number, max: number): number {
  * antiga é saneado campo a campo em vez de quebrar a tela. Registro sem
  * texto aproveitável é descartado; os demais sobrevivem com padrões.
  */
-export function sanitizeSongs(value: unknown): Song[] {
+/** Saneia a configuração de exibição de uma música, campo a campo. */
+export function sanitizeDisplay(
+  value: unknown,
+  fallback: SongDisplay = DEFAULT_DISPLAY,
+): SongDisplay {
+  if (typeof value !== "object" || value === null) return { ...fallback };
+  const record = value as Record<string, unknown>;
+  return {
+    fontSize:
+      typeof record.fontSize === "number" && Number.isFinite(record.fontSize)
+        ? clamp(record.fontSize, 11, 28)
+        : fallback.fontSize,
+    lineSpacing:
+      typeof record.lineSpacing === "number" &&
+      Number.isFinite(record.lineSpacing)
+        ? clamp(record.lineSpacing, 1.05, 1.8)
+        : fallback.lineSpacing,
+    autoFit:
+      typeof record.autoFit === "boolean" ? record.autoFit : fallback.autoFit,
+  };
+}
+
+/**
+ * `inheritedDisplay` é a migração: música salva antes da configuração
+ * por música não tem `display`, então herda a configuração global que
+ * valia para todas — ponto de partida, sem mudar nada na tela dele.
+ */
+export function sanitizeSongs(
+  value: unknown,
+  inheritedDisplay: SongDisplay = DEFAULT_DISPLAY,
+): Song[] {
   if (!Array.isArray(value)) return [];
   const songs: Song[] = [];
   for (const item of value) {
@@ -72,6 +120,7 @@ export function sanitizeSongs(value: unknown): Song[] {
         typeof record.capo === "number" && Number.isFinite(record.capo)
           ? clamp(Math.round(record.capo), 0, 11)
           : 0,
+      display: sanitizeDisplay(record.display, inheritedDisplay),
       updatedAt: typeof record.updatedAt === "number" ? record.updatedAt : 0,
     });
   }
@@ -85,10 +134,24 @@ export function sanitizeSongs(value: unknown): Song[] {
  * gesto separado, no checkbox.
  */
 export function applyManualFontSize(
-  settings: Settings,
+  display: SongDisplay,
   fontSize: number,
-): Settings {
-  return { ...settings, fontSize: clamp(fontSize, 11, 28), autoFit: false };
+): SongDisplay {
+  return { ...display, fontSize: clamp(fontSize, 11, 28), autoFit: false };
+}
+
+/**
+ * Atualiza uma música e só ela: é o que garante que preparar uma não
+ * mexe nas outras. As demais voltam como estavam, mesma referência.
+ */
+export function updateSong(
+  songs: Song[],
+  id: string,
+  patch: Partial<Song>,
+): Song[] {
+  return songs.map((song) =>
+    song.id === id ? { ...song, ...patch, updatedAt: Date.now() } : song,
+  );
 }
 
 export function sanitizeSettings(value: unknown): Settings {
@@ -98,29 +161,34 @@ export function sanitizeSettings(value: unknown): Settings {
     theme: THEME_NAMES.includes(record.theme as ThemeName)
       ? (record.theme as ThemeName)
       : DEFAULT_SETTINGS.theme,
-    // Ajuste antigo guardava colunas escolhidas à mão; hoje quem escolhe
-    // é o sistema, pela quantidade de texto. O campo velho é ignorado,
-    // sem apagar o resto: manual continua manual, automático continua.
-    fontSize:
-      typeof record.fontSize === "number"
-        ? clamp(record.fontSize, 11, 28)
-        : DEFAULT_SETTINGS.fontSize,
-    lineSpacing:
-      typeof record.lineSpacing === "number"
-        ? clamp(record.lineSpacing, 1.05, 1.8)
-        : DEFAULT_SETTINGS.lineSpacing,
-    autoFit:
-      typeof record.autoFit === "boolean"
-        ? record.autoFit
-        : DEFAULT_SETTINGS.autoFit,
   };
+}
+
+/**
+ * Configuração global antiga (fonte/espaçamento/caber valendo para
+ * todas), lida só para a migração: cada música existente a herda como
+ * sua. Depois que as músicas são salvas com `display`, isto não é
+ * mais consultado.
+ */
+export function legacyDisplayFromSettings(value: unknown): SongDisplay {
+  return sanitizeDisplay(value, DEFAULT_DISPLAY);
+}
+
+function loadLegacyDisplay(): SongDisplay {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return DEFAULT_DISPLAY;
+    return legacyDisplayFromSettings(JSON.parse(raw) as unknown);
+  } catch {
+    return DEFAULT_DISPLAY;
+  }
 }
 
 export function loadSongs(): Song[] {
   try {
     const raw = localStorage.getItem(SONGS_KEY);
     if (!raw) return [];
-    return sanitizeSongs(JSON.parse(raw) as unknown);
+    return sanitizeSongs(JSON.parse(raw) as unknown, loadLegacyDisplay());
   } catch {
     return [];
   }
@@ -209,6 +277,8 @@ export function newSong(text: string, fallbackTitle: string): Song {
     text,
     tone: 0,
     capo: 0,
+    // Música nova nasce no padrão (caber na tela); o ajuste fino é dela.
+    display: { ...DEFAULT_DISPLAY },
     updatedAt: Date.now(),
   };
 }

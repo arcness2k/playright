@@ -1,6 +1,13 @@
-import type { ChangeEvent, Dispatch, RefObject, SetStateAction } from "react";
+import {
+  useState,
+  type ChangeEvent,
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+} from "react";
 import { declaredKey } from "../lib/chords";
-import { EXAMPLE_SONG, guessTitleArtist, type Song } from "../lib/songs";
+import { setlistRailItems } from "../lib/setlist";
+import { guessTitleArtist, type Song } from "../lib/songs";
 
 /** Meta da biblioteca em linguagem de músico, não código T:/C:. */
 function songMeta(song: Song): string {
@@ -19,6 +26,11 @@ interface SidebarProps {
   currentId: string | null;
   onSelectSong: (id: string) => void;
   onRemoveSong: (id: string) => void;
+  /** Ids do setlist do dia, na ordem de tocar. */
+  setlist: string[];
+  onToggleSetlist: (id: string) => void;
+  onMoveSetlistItem: (id: string, delta: number) => void;
+  onClearSetlist: () => void;
   onOpenText: (text: string, fallbackTitle: string) => void;
   fileInputRef: RefObject<HTMLInputElement>;
   onFileChange: (event: ChangeEvent<HTMLInputElement>) => void;
@@ -36,6 +48,10 @@ interface SidebarProps {
   setPasteError: Dispatch<SetStateAction<string | null>>;
   confirmRemoveId: string | null;
   setConfirmRemoveId: Dispatch<SetStateAction<string | null>>;
+  /** Recolhida, a lateral é só o trilho fino com os números do setlist. */
+  collapsed: boolean;
+  /** Recolher/expandir (no palco, expandir sai do palco). Ctrl+B. */
+  onToggleCollapsed: () => void;
 }
 
 export function Sidebar({
@@ -43,6 +59,10 @@ export function Sidebar({
   currentId,
   onSelectSong,
   onRemoveSong,
+  setlist,
+  onToggleSetlist,
+  onMoveSetlistItem,
+  onClearSetlist,
   onOpenText,
   fileInputRef,
   onFileChange,
@@ -58,10 +78,20 @@ export function Sidebar({
   setPasteError,
   confirmRemoveId,
   setConfirmRemoveId,
+  collapsed,
+  onToggleCollapsed,
 }: SidebarProps) {
+  // Menu de adicionar é estado da lateral; como ela nunca desmonta
+  // (recolher é só trocar a forma), nada se perde ao recolher/expandir
+  // nem ao entrar e sair do palco.
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
   const visibleSongs = songs.filter((song) =>
     `${song.artist} ${song.title}`.toLowerCase().includes(search.toLowerCase()),
   );
+
+  const setlistSongs = setlist
+    .map((id) => songs.find((song) => song.id === id))
+    .filter((song): song is Song => Boolean(song));
 
   // Prévia do que foi colado: recompensa cedo, erro só ao confirmar.
   const pastePreview = pasteText.trim()
@@ -90,29 +120,96 @@ export function Sidebar({
     onClosePaste();
   };
 
+  // Recolhida: trilho fino. Só os números do setlist, na sequência,
+  // para trocar de música sem sair do palco; sem setlist, só o botão
+  // de expandir — nenhum número inventado. O input de arquivo fica
+  // montado para o Ctrl+O continuar funcionando daqui.
+  if (collapsed) {
+    const railItems = setlistRailItems(setlist, songs, currentId);
+    return (
+      <aside className="sidebar rail" aria-label="Setlist do dia">
+        <button
+          type="button"
+          className="rail-expand"
+          aria-label="Expandir a biblioteca (Ctrl+B)"
+          title="Expandir a biblioteca (Ctrl+B)"
+          onClick={onToggleCollapsed}
+        >
+          »
+        </button>
+        {railItems.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className={item.active ? "rail-number active" : "rail-number"}
+            aria-label={`${item.position}. ${item.title}`}
+            aria-current={item.active ? "true" : undefined}
+            title={`${item.position}. ${item.title}`}
+            onClick={() => onSelectSong(item.id)}
+          >
+            {item.position}
+          </button>
+        ))}
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".txt,text/plain"
+          hidden
+          onChange={onFileChange}
+        />
+      </aside>
+    );
+  }
+
   return (
     <aside className="sidebar">
-      <h1>PlayRight</h1>
+      <div className="sidebar-head">
+        <h1>PlayRight</h1>
+        <button
+          type="button"
+          className="sidebar-collapse"
+          aria-label="Recolher a biblioteca (Ctrl+B)"
+          title="Recolher a biblioteca (Ctrl+B)"
+          onClick={onToggleCollapsed}
+        >
+          «
+        </button>
+      </div>
       <p className="tagline">
         A cifra inteira na tela, no tom em que você toca.
       </p>
-      <div className="sidebar-actions">
+      {/* Adicionar cifra é preparação, não palco: recolhido atrás de um
+          gesto óbvio, sem competir com setlist e biblioteca. */}
+      <div className="add-menu">
         <button
           type="button"
-          className="primary"
-          onClick={() => fileInputRef.current?.click()}
+          aria-expanded={addMenuOpen}
+          onClick={() => setAddMenuOpen((open) => !open)}
         >
-          Abrir .txt
+          Adicionar cifra {addMenuOpen ? "▴" : "▾"}
         </button>
-        <button type="button" onClick={onTogglePaste}>
-          Colar cifra
-        </button>
-        <button
-          type="button"
-          onClick={() => onOpenText(EXAMPLE_SONG, "Canção Inventada")}
-        >
-          Exemplo
-        </button>
+        {addMenuOpen && (
+          <div className="add-menu-options">
+            <button
+              type="button"
+              onClick={() => {
+                setAddMenuOpen(false);
+                fileInputRef.current?.click();
+              }}
+            >
+              Abrir arquivo .txt
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAddMenuOpen(false);
+                if (!pasteOpen) onTogglePaste();
+              }}
+            >
+              Colar texto da cifra
+            </button>
+          </div>
+        )}
       </div>
       <input
         ref={fileInputRef}
@@ -149,6 +246,67 @@ export function Sidebar({
           </button>
         </div>
       )}
+      <section className="setlist" aria-label="Setlist do dia">
+        <div className="setlist-head">
+          <h2>Setlist do dia</h2>
+          {setlistSongs.length > 0 && (
+            <button type="button" className="link" onClick={onClearSetlist}>
+              Limpar
+            </button>
+          )}
+        </div>
+        {setlistSongs.length === 0 ? (
+          <p className="setlist-empty">
+            Marque com ☆ as músicas do culto, na ordem de tocar. Cada uma guarda
+            tom, capo e fonte do seu jeito.
+          </p>
+        ) : (
+          <ol className="setlist-list">
+            {setlistSongs.map((song, index) => (
+              <li key={song.id}>
+                <button
+                  type="button"
+                  className={
+                    song.id === currentId
+                      ? "setlist-song active"
+                      : "setlist-song"
+                  }
+                  onClick={() => onSelectSong(song.id)}
+                >
+                  <span className="setlist-position">{index + 1}</span>
+                  <span className="song-title">{song.title}</span>
+                </button>
+                <button
+                  type="button"
+                  className="setlist-move"
+                  aria-label={`Subir ${song.title} no setlist`}
+                  disabled={index === 0}
+                  onClick={() => onMoveSetlistItem(song.id, -1)}
+                >
+                  ↑
+                </button>
+                <button
+                  type="button"
+                  className="setlist-move"
+                  aria-label={`Descer ${song.title} no setlist`}
+                  disabled={index === setlistSongs.length - 1}
+                  onClick={() => onMoveSetlistItem(song.id, 1)}
+                >
+                  ↓
+                </button>
+                <button
+                  type="button"
+                  className="setlist-move"
+                  aria-label={`Tirar ${song.title} do setlist`}
+                  onClick={() => onToggleSetlist(song.id)}
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
       <input
         className="search"
         type="search"
@@ -169,6 +327,23 @@ export function Sidebar({
               {songMeta(song) && (
                 <span className="song-meta">{songMeta(song)}</span>
               )}
+            </button>
+            <button
+              type="button"
+              className={
+                setlist.includes(song.id) ? "song-setlist in" : "song-setlist"
+              }
+              aria-label={
+                setlist.includes(song.id)
+                  ? `Tirar ${song.title} do setlist`
+                  : `Pôr ${song.title} no setlist`
+              }
+              aria-pressed={setlist.includes(song.id)}
+              onClick={() => onToggleSetlist(song.id)}
+            >
+              {setlist.includes(song.id)
+                ? `★ ${setlist.indexOf(song.id) + 1}`
+                : "☆"}
             </button>
             {confirmRemoveId === song.id ? (
               <span className="remove-confirm">
@@ -213,13 +388,15 @@ export function Sidebar({
         {songs.length === 0 && (
           <li className="library-empty">
             Nenhuma cifra salva ainda. Abra um .txt ou cole uma cifra — ela fica
-            aqui, com tom e capo lembrados.
+            aqui, com tom, capo e fonte lembrados.
           </li>
         )}
       </ul>
       <p className="shortcuts">
         Ctrl+K/J tom · Alt+K/J capo · Ctrl+O abrir · Ctrl+Alt+O reabrir · Ctrl+G
-        Google · Ctrl+P YouTube · Espaço próxima tela · Shift+Espaço volta
+        Google · Ctrl+P YouTube · Espaço próxima tela · Shift+Espaço volta ·
+        PageDown próxima do setlist · PageUp anterior · Ctrl+B recolher a
+        biblioteca
       </p>
     </aside>
   );

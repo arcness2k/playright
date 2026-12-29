@@ -12,14 +12,37 @@ alto contraste, biblioteca de músicas salvas e controles visíveis.
 ## O que faz
 
 - Abre arquivo `.txt` de cifra ou texto colado; biblioteca salva no
-  navegador (localStorage) com busca, lembrando tom e capo de cada música.
-  Reabrir o app cai na última música aberta, e importar a mesma cifra de
-  novo abre a salva em vez de criar cópia.
+  navegador (localStorage) com busca, lembrando de cada música o tom, o
+  capo e como ela aparece (fonte, espaçamento e caber na tela). Ajustar
+  uma música não muda as outras: preparar com antecedência é abrir cada
+  uma, deixar do seu jeito e pronto, sem botão de salvar. Só o tema é
+  global, porque ele é do ambiente, não da música. Reabrir o app cai na
+  última música aberta, e importar a mesma cifra de novo abre a salva em
+  vez de criar cópia.
+- Lateral recolhível: o botão « (ou `Ctrl+B`) encolhe a biblioteca
+  para um trilho fino só com os números do setlist — 1, 2, 3, 4 na
+  sequência, o atual destacado, clicável para trocar de música. No
+  modo palco o trilho fica visível justamente para isso, sem sair do
+  palco; expandir a partir dele volta à lateral completa. Fora do
+  palco, recolher é escolha lembrada ao reabrir. Adicionar cifra
+  (abrir `.txt` ou colar texto) mora recolhido no menu "Adicionar
+  cifra", porque é tarefa de preparação; a cifra de exemplo só
+  aparece com a biblioteca vazia.
+- Setlist do dia: marque com ☆ as músicas do culto, na ordem de tocar,
+  reordene com ↑/↓, tire com × e limpe para o próximo culto — limpar não
+  apaga música da biblioteca, e apagar uma música tira ela do setlist. O
+  setlist fica salvo ao fechar e reabrir. Tocando, `PageDown`/`PageUp`
+  trocam de música já na configuração lembrada de cada uma, com indicador
+  no canto ("Setlist 2 de 4 · próxima: …"). Espaço só vira tela, nunca
+  troca de música: avançar sem querer no meio do culto não acontece.
 - Caber na tela é o padrão: a música inteira numa tela só, sem rolar,
   com colunas e fonte escolhidas pelo sistema a partir da quantidade de
-  texto — ninguém seleciona coluna. Acorde nunca fica órfão no fim da
-  coluna ou da tela. Se a fonte manual não couber, a música pagina em
-  telas inteiras e a transição é a barra de espaço (Shift+Espaço volta),
+  texto — ninguém seleciona coluna. O texto flui enchendo a altura da
+  coluna antes de abrir a próxima: se sobrarem poucas linhas na última
+  tela, elas ficam numa coluna só, não espalhadas. Acorde nunca fica
+  órfão no fim da coluna ou da tela. Se a fonte manual não couber, a
+  música pagina em telas inteiras e a transição é a barra de espaço
+  (Shift+Espaço volta),
   com indicador de tela no canto. Fonte monoespaçada, acorde como única
   cor viva da tela, e o canto mostra o tom que soa e a forma da mão com
   o capo ("soando em A, forma de G com capo na 2ª casa"), não código.
@@ -67,6 +90,9 @@ npm run build
 | `Ctrl+P`     | Buscar a música no YouTube              |
 | `Espaço`     | Próxima tela                            |
 | `Shift+Espaço` | Tela anterior                         |
+| `PageDown`   | Próxima música do setlist               |
+| `PageUp`     | Música anterior do setlist              |
+| `Ctrl+B`     | Recolher/expandir a biblioteca          |
 
 ## Formato da cifra
 

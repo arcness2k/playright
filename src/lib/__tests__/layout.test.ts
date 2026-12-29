@@ -3,7 +3,7 @@ import {
   advancePage,
   backPage,
   MIN_FIT_FONT,
-  paginate,
+  flowPages,
   planLayout,
 } from "../layout";
 
@@ -94,8 +94,49 @@ describe("manual pagina em telas, sem rolar", () => {
   });
 });
 
-describe("bloco não quebra entre telas", () => {
-  it("página não termina em acorde com a letra na próxima", () => {
+describe("texto flui enchendo a coluna, sem espalhar o resto", () => {
+  // Palco de teste, fonte manual 15px: cabem 32 linhas por coluna e a
+  // largura comporta 4 colunas — o caso dos prints de Vini.
+  function plainLines(count: number): string[] {
+    return Array.from({ length: count }, (_, index) => `linha ${index + 1}`);
+  }
+
+  it("sobraram 5 linhas na última tela: uma coluna só", () => {
+    const lines = plainLines(4 * 32 + 5);
+    const plan = manual(lines, 15);
+    expect(plan.pages).toHaveLength(2);
+    // Tela cheia usa o máximo; a última, só o que o resto exige.
+    expect(plan.pages[0].map((column) => column.length)).toEqual([
+      32, 32, 32, 32,
+    ]);
+    expect(plan.pages[1]).toHaveLength(1);
+    expect(plan.pages[1][0]).toEqual(lines.slice(4 * 32));
+    // A barra anuncia o máximo da música, não o da última tela.
+    expect(plan.columns).toBe(4);
+    expect(plan.pages.flat(2)).toEqual(lines);
+  });
+
+  it("sobrou uma coluna e meia: duas colunas, a primeira cheia", () => {
+    const lines = plainLines(4 * 32 + 48);
+    const plan = manual(lines, 15);
+    expect(plan.pages).toHaveLength(2);
+    expect(plan.pages[1].map((column) => column.length)).toEqual([32, 16]);
+    expect(plan.pages.flat(2)).toEqual(lines);
+  });
+
+  it("automático que pagina por não caber legível também não espalha", () => {
+    const lines = song(100);
+    const plan = automatic(lines);
+    expect(plan.autoPaginated).toBe(true);
+    const lastPage = plan.pages[plan.pages.length - 1];
+    // Resto de uma coluna cheia fica numa coluna, não repartido.
+    expect(lastPage).toHaveLength(1);
+    expect(plan.pages.flat(2)).toEqual(lines);
+  });
+});
+
+describe("bloco não quebra entre colunas nem telas", () => {
+  it("coluna não termina em acorde com a letra na próxima", () => {
     const lines = [
       "G",
       "  letra um",
@@ -104,26 +145,34 @@ describe("bloco não quebra entre telas", () => {
       "Em",
       "  letra três",
     ];
-    const pages = paginate(lines, 3, 1.35);
+    const pages = flowPages(lines, 3, 2, 1.35);
     // O corte natural seria após "D"; recua para a letra acompanhar.
-    expect(pages[0]).toEqual(["G", "  letra um"]);
-    expect(pages.flat()).toEqual(lines);
-    for (const page of pages) {
-      expect(["G", "D", "Em"]).not.toContain(page[page.length - 1]);
+    expect(pages[0][0]).toEqual(["G", "  letra um"]);
+    expect(pages.flat(2)).toEqual(lines);
+    for (const column of pages.flat()) {
+      expect(["G", "D", "Em"]).not.toContain(column[column.length - 1]);
     }
   });
 
-  it("título de seção não se separa do bloco na virada de tela", () => {
+  it("título de seção não se separa do bloco", () => {
     const lines = ["linha a", "linha b", "[Refrão]", "G", "  letra", "fim"];
-    const pages = paginate(lines, 3, 1.35);
-    expect(pages[0]).toEqual(["linha a", "linha b"]);
-    expect(pages[1][0]).toBe("[Refrão]");
-    expect(pages.flat()).toEqual(lines);
+    const pages = flowPages(lines, 3, 2, 1.35);
+    expect(pages[0][0]).toEqual(["linha a", "linha b"]);
+    expect(pages[0][1][0]).toBe("[Refrão]");
+    expect(pages.flat(2)).toEqual(lines);
+  });
+
+  it("acorde não fica órfão na virada de tela", () => {
+    const lines = ["linha a", "linha b", "linha c", "G", "  letra"];
+    const pages = flowPages(lines, 2, 2, 1.35);
+    expect(pages).toHaveLength(2);
+    expect(pages[1]).toEqual([["G", "  letra"]]);
+    expect(pages.flat(2)).toEqual(lines);
   });
 
   it("branco no fim da cifra não cria tela vazia", () => {
-    expect(paginate(["G", "  letra", "", ""], 10, 1.35)).toEqual([
-      ["G", "  letra"],
+    expect(flowPages(["G", "  letra", "", ""], 10, 4, 1.35)).toEqual([
+      [["G", "  letra"]],
     ]);
   });
 });

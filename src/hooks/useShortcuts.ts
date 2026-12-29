@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 
 interface ShortcutActions {
+  toggleSidebar: () => void;
   changeTone: (delta: number) => void;
   changeCapo: (delta: number) => void;
   openFilePicker: () => void;
@@ -8,11 +9,13 @@ interface ShortcutActions {
   searchWeb: (site: "google" | "youtube") => void;
   advanceScreen: () => void;
   backScreen: () => void;
+  stepInSetlist: (delta: number) => void;
 }
 
 /** Atalhos do visualizador original, preservados. */
 export function useShortcuts(actions: ShortcutActions) {
   const {
+    toggleSidebar,
     changeTone,
     changeCapo,
     openFilePicker,
@@ -20,6 +23,7 @@ export function useShortcuts(actions: ShortcutActions) {
     searchWeb,
     advanceScreen,
     backScreen,
+    stepInSetlist,
   } = actions;
 
   useEffect(() => {
@@ -53,6 +57,11 @@ export function useShortcuts(actions: ShortcutActions) {
       } else if (event.altKey && key === "j") {
         event.preventDefault();
         changeCapo(-1);
+      } else if (event.ctrlKey && key === "b") {
+        // Recolher/expandir a lateral: o gesto familiar de editor,
+        // sem colidir com tom, capo, tela ou setlist.
+        event.preventDefault();
+        toggleSidebar();
       } else if (event.ctrlKey && key === "o") {
         event.preventDefault();
         openFilePicker();
@@ -62,6 +71,14 @@ export function useShortcuts(actions: ShortcutActions) {
       } else if (event.ctrlKey && key === "p") {
         event.preventDefault();
         searchWeb("youtube");
+      } else if (event.key === "PageDown") {
+        // Próxima música do setlist: tecla única, padrão de apresentação,
+        // sem colidir com tom/capo/tela. Espaço nunca troca de música.
+        event.preventDefault();
+        stepInSetlist(1);
+      } else if (event.key === "PageUp") {
+        event.preventDefault();
+        stepInSetlist(-1);
       } else if (event.key === " ") {
         // Transição entre telas é só o Espaço; Shift volta.
         event.preventDefault();
@@ -72,8 +89,10 @@ export function useShortcuts(actions: ShortcutActions) {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
+    toggleSidebar,
     advanceScreen,
     backScreen,
+    stepInSetlist,
     changeCapo,
     changeTone,
     openFilePicker,

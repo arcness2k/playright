@@ -145,8 +145,10 @@ button.link {
   height: 100vh;
 }
 
-.app.stage-mode {
-  grid-template-columns: minmax(0, 1fr);
+/* Recolhida (ou no palco), a lateral é um trilho fino e o palco
+   ganha a largura de volta — o layout recalcula pelo espaço novo. */
+.app.sidebar-rail {
+  grid-template-columns: 52px minmax(0, 1fr);
 }
 
 /* No palco, só tom/capo e sair: aparência e edição somem da frente. */
@@ -176,10 +178,97 @@ button.link {
   color: var(--muted);
 }
 
-.sidebar-actions {
+.sidebar-head {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
   gap: var(--space-2);
+}
+
+.sidebar-collapse {
+  background: none;
+  border: none;
+  color: var(--muted);
+  min-width: 44px;
+  min-height: 44px;
+  font-size: var(--font-key);
+}
+
+.sidebar-collapse:hover {
+  color: var(--text);
+  border-color: transparent;
+}
+
+/* Adicionar cifra é preparação: um gesto discreto, opções sob demanda. */
+.add-menu {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  align-items: flex-start;
+}
+
+.add-menu-options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  align-items: stretch;
+  width: 100%;
+}
+
+.add-menu-options button {
+  text-align: left;
+  background: none;
+  border: none;
+  color: var(--muted);
+  min-height: 44px;
+}
+
+.add-menu-options button:hover {
+  color: var(--text);
+  background: var(--surface-2);
+  border-color: transparent;
+}
+
+/* Trilho fino: números do setlist, alvo generoso mesmo sendo fino. */
+.sidebar.rail {
+  padding: var(--space-2) 0;
+  gap: var(--space-1);
+  align-items: stretch;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.rail-expand,
+.rail-number {
+  background: none;
+  border: none;
+  border-left: 3px solid transparent;
+  border-radius: 0;
+  color: var(--muted);
+  min-height: 44px;
+  width: 100%;
+  font-size: var(--font-key);
+  text-align: center;
+}
+
+.rail-number {
+  font-weight: 600;
+}
+
+.rail-expand:hover,
+.rail-number:hover {
+  color: var(--text);
+  background: var(--surface-2);
+  border-color: transparent;
+  border-left-color: transparent;
+}
+
+/* Atual é decisão: acento escasso, só nela. */
+.rail-number.active {
+  color: var(--accent);
+  background: var(--surface-2);
+  border-left-color: var(--accent);
+  font-weight: 700;
 }
 
 .paste-box,
@@ -219,6 +308,101 @@ button.link {
 
 .search {
   width: 100%;
+}
+
+/* Setlist do dia: lista na ordem de tocar, sem cartão em volta. */
+.setlist-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.setlist h2 {
+  margin: 0;
+  font-size: var(--font-body);
+}
+
+.setlist-empty {
+  margin: var(--space-1) 0 0;
+  color: var(--muted);
+  font-size: var(--font-small);
+  line-height: 1.5;
+}
+
+.setlist-list {
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+}
+
+.setlist-list li {
+  display: flex;
+  gap: var(--space-1);
+  align-items: stretch;
+  border-bottom: 1px solid var(--border);
+}
+
+.setlist-song {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  display: flex;
+  gap: var(--space-2);
+  align-items: baseline;
+  background: none;
+  border: none;
+  border-left: 3px solid transparent;
+  border-radius: 0;
+  padding: var(--space-2) var(--space-3);
+}
+
+.setlist-song:hover {
+  background: var(--surface-2);
+}
+
+.setlist-song.active {
+  background: var(--surface-2);
+  border-left-color: var(--accent);
+}
+
+.setlist-song .song-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.setlist-position {
+  color: var(--accent);
+  font-weight: 700;
+  min-width: 1.5ch;
+  text-align: center;
+}
+
+.setlist-move {
+  background: none;
+  border: none;
+  color: var(--muted);
+  padding: 0 var(--space-1);
+}
+
+.setlist-move:hover:not(:disabled) {
+  color: var(--text);
+  border-color: transparent;
+}
+
+/* Marcar para o setlist: estrela neutra fora, acento e posição dentro. */
+.song-setlist {
+  background: none;
+  border: none;
+  color: var(--muted);
+  padding: 0 var(--space-2);
+  white-space: nowrap;
+}
+
+.song-setlist.in {
+  color: var(--accent);
+  font-weight: 700;
 }
 
 /* Biblioteca é lista, não grade de cartões: proximidade já agrupa. */
@@ -424,6 +608,16 @@ button.link {
 }
 
 /* Página atual, discreta no canto: estado, não decoração. */
+/* Posição no setlist e o que vem depois: estado, no canto oposto. */
+.setlist-indicator {
+  position: absolute;
+  left: var(--space-5);
+  bottom: var(--space-3);
+  color: var(--muted);
+  font-size: var(--font-small);
+  pointer-events: none;
+}
+
 .page-indicator {
   position: absolute;
   right: var(--space-4);
