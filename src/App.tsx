@@ -7,16 +7,29 @@ import {
   type ChangeEvent,
 } from "react";
 import { EditBox } from "./components/EditBox";
+import { FirstRun } from "./components/FirstRun";
 import { Sidebar } from "./components/Sidebar";
 import { Stage } from "./components/Stage";
 import { Toolbar } from "./components/Toolbar";
 import { useLibrary } from "./hooks/useLibrary";
+import { useLinkedFolder } from "./hooks/useLinkedFolder";
 import { useShortcuts } from "./hooks/useShortcuts";
 import { useStageSize } from "./hooks/useStageSize";
 import { keyContext, transposeText } from "./lib/chords";
 import { advancePage, backPage, planLayout } from "./lib/layout";
+import {
+  folderChoiceCompletesFirstRun,
+  loadExistingConfig,
+  loadFirstRunStored,
+  saveFirstRunStored,
+  shouldShowFirstRun,
+} from "./lib/firstRun";
 import { setlistPosition } from "./lib/setlist";
-import { loadSidebarCollapsed, saveSidebarCollapsed } from "./lib/sidebar";
+import {
+  clearSidebarCollapsed,
+  loadSidebarCollapsed,
+  saveSidebarCollapsed,
+} from "./lib/sidebar";
 import { DEFAULT_DISPLAY } from "./lib/songs";
 
 /** Arquivo de cifra é texto: acima disso não é cifra, é engano. */
@@ -24,6 +37,7 @@ const MAX_FILE_BYTES = 2_000_000;
 
 export default function App() {
   const {
+    resetLibrary,
     songs,
     settings,
     setSettings,
@@ -37,6 +51,8 @@ export default function App() {
     updateCurrentDisplay,
     openText,
     removeSong,
+    applyFolderScan,
+    unlinkFolder,
     changeTone,
     changeCapo,
     toggleSetlist,
@@ -44,6 +60,30 @@ export default function App() {
     clearSetlist,
     stepInSetlist,
   } = useLibrary();
+
+  const linkedFolder = useLinkedFolder({
+    applyFolderScan,
+    unlinkFolder,
+    setNotice,
+  });
+
+  // Primeira abertura de sistema cru: o retrato é tirado na primeira
+  // renderização, antes de qualquer efeito gravar padrão por cima.
+  // Quem já usa (biblioteca, pasta ou configuração) nunca vê a tela.
+  const [showFirstRun, setShowFirstRun] = useState(() =>
+    shouldShowFirstRun({
+      stored: loadFirstRunStored(),
+      songCount: songs.length,
+      hasFolder: linkedFolder.folder.name !== null,
+      hasConfig: loadExistingConfig(),
+    }),
+  );
+  const [firstRunMessage, setFirstRunMessage] = useState<string | null>(null);
+  const [firstRunRetry, setFirstRunRetry] = useState(false);
+  const [firstRunBusy, setFirstRunBusy] = useState(false);
+  // Pasta vazia vinculada na primeira abertura: seguir sem pasta
+  // desfaz esse vínculo, em vez de fingir que ele serviu.
+  const emptyFolderLinkedRef = useRef(false);
 
   const [search, setSearch] = useState("");
   const [pasteOpen, setPasteOpen] = useState(false);
@@ -53,7 +93,7 @@ export default function App() {
   const [editText, setEditText] = useState("");
   const [editError, setEditError] = useState<string | null>(null);
   const [stageMode, setStageMode] = useState(false);
-  // Recolher fora do palco é escolha dele e persiste; no palco o
+  // Recolher fora do palco é escolha de quem usa e persiste; no palco o
   // trilho fino é o padrão, para trocar de música sem sair dele.
   const [sidebarCollapsed, setSidebarCollapsed] =
     useState(loadSidebarCollapsed);
@@ -197,16 +237,130 @@ export default function App() {
     }
   }, [stageMode]);
 
+  const completeFirstRun = useCallback(() => {
+    saveFirstRunStored(true);
+    setShowFirstRun(false);
+    setFirstRunMessage(null);
+    setFirstRunRetry(false);
+    emptyFolderLinkedRef.current = false;
+  }, []);
+
+  // Quem já usava o app antes desta tela conclui sem ver nada: se um
+  // dia apagar todas as músicas, a primeira abertura não volta.
+  useEffect(() => {
+    if (!showFirstRun && loadFirstRunStored() !== "done")
+      saveFirstRunStored(true);
+  }, [showFirstRun]);
+
+  // Salvou um .txt na pasta vazia e voltou: a música entrou sozinha
+  // e a primeira abertura se conclui pelo fato, sem gesto a mais.
+  useEffect(() => {
+    if (showFirstRun && emptyFolderLinkedRef.current && songs.length > 0)
+      completeFirstRun();
+  }, [showFirstRun, songs.length, completeFirstRun]);
+
+  const chooseFirstRunFolder = useCallback(async () => {
+    setFirstRunBusy(true);
+    try {
+      const outcome = await linkedFolder.linkFolder();
+      if (outcome.status === "cancelled") return;
+      if (outcome.status === "error") {
+        emptyFolderLinkedRef.current = false;
+        setFirstRunRetry(true);
+        setFirstRunMessage(
+          `Não consegui ler a pasta “${outcome.name}”. Escolha outra pasta ou comece sem pasta — nada foi perdido.`,
+        );
+        return;
+      }
+      if (folderChoiceCompletesFirstRun(outcome.fileCount)) {
+        completeFirstRun();
+        return;
+      }
+      emptyFolderLinkedRef.current = true;
+      setFirstRunRetry(true);
+      setFirstRunMessage(
+        `A pasta “${outcome.name}” não tem nenhum .txt de cifra${
+          outcome.skipped > 0
+            ? ` (${outcome.skipped} ${outcome.skipped === 1 ? "arquivo ignorado" : "arquivos ignorados"}: vazio, ilegível ou grande demais)`
+            : ""
+        }. Escolha a pasta onde suas cifras estão, ou comece sem pasta e vincule depois.`,
+      );
+    } finally {
+      setFirstRunBusy(false);
+    }
+  }, [linkedFolder, completeFirstRun]);
+
+  const importFirstRunFolder = useCallback(
+    async (fileList: FileList) => {
+      setFirstRunBusy(true);
+      try {
+        const outcome = await linkedFolder.importFolderOnce(fileList);
+        if (folderChoiceCompletesFirstRun(outcome.fileCount)) {
+          completeFirstRun();
+          return;
+        }
+        setFirstRunRetry(true);
+        setFirstRunMessage(
+          "Essa pasta não tem nenhum .txt de cifra aproveitável. Escolha a pasta onde suas cifras estão, ou comece sem pasta e vincule depois.",
+        );
+      } finally {
+        setFirstRunBusy(false);
+      }
+    },
+    [linkedFolder, completeFirstRun],
+  );
+
+  const skipFirstRun = useCallback(async () => {
+    setNotice(null);
+    // Seguir sem pasta é sem pasta mesmo: desfaz o vínculo vazio.
+    if (emptyFolderLinkedRef.current) {
+      await linkedFolder.resetFolder();
+      unlinkFolder();
+    }
+    completeFirstRun();
+  }, [linkedFolder, unlinkFolder, completeFirstRun, setNotice]);
+
+  /**
+   * Recomeçar do zero: apaga biblioteca, setlist, pasta e
+   * preferências e volta à primeira abertura, como outra pessoa.
+   * Os arquivos .txt da pasta nunca são tocados.
+   */
+  const resetAll = useCallback(async () => {
+    await linkedFolder.resetFolder();
+    resetLibrary();
+    clearSidebarCollapsed();
+    setSidebarCollapsed(false);
+    setStageMode(false);
+    setSearch("");
+    setPasteOpen(false);
+    setPasteText("");
+    setPasteError(null);
+    setEditOpen(false);
+    setEditText("");
+    setEditError(null);
+    setFileError(null);
+    setConfirmRemoveId(null);
+    setPageIndex(0);
+    lastFileRef.current = null;
+    saveFirstRunStored(false);
+    setFirstRunMessage(null);
+    setFirstRunRetry(false);
+    emptyFolderLinkedRef.current = false;
+    setShowFirstRun(true);
+  }, [linkedFolder, resetLibrary]);
+
+  // Na primeira abertura, atalho nenhum dispara por trás da tela.
+  const noop = useCallback(() => {}, []);
   useShortcuts({
-    toggleSidebar,
-    changeTone,
-    changeCapo,
-    openFilePicker,
-    reopenLastFile,
-    searchWeb,
-    advanceScreen,
-    backScreen,
-    stepInSetlist,
+    toggleSidebar: showFirstRun ? noop : toggleSidebar,
+    changeTone: showFirstRun ? noop : changeTone,
+    changeCapo: showFirstRun ? noop : changeCapo,
+    openFilePicker: showFirstRun ? noop : openFilePicker,
+    reopenLastFile: showFirstRun ? noop : reopenLastFile,
+    searchWeb: showFirstRun ? noop : searchWeb,
+    advanceScreen: showFirstRun ? noop : advanceScreen,
+    backScreen: showFirstRun ? noop : backScreen,
+    stepInSetlist: showFirstRun ? noop : stepInSetlist,
   });
 
   const position = setlistPosition(setlist, currentId);
@@ -250,6 +404,20 @@ export default function App() {
     setEditOpen(false);
   };
 
+  if (showFirstRun) {
+    return (
+      <FirstRun
+        folderSupported={linkedFolder.folder.status !== "unsupported"}
+        message={firstRunMessage}
+        retryFolder={firstRunRetry}
+        busy={firstRunBusy}
+        onChooseFolder={() => void chooseFirstRunFolder()}
+        onImportFolderOnce={(fileList) => void importFirstRunFolder(fileList)}
+        onSkip={() => void skipFirstRun()}
+      />
+    );
+  }
+
   return (
     <div
       className={[
@@ -288,6 +456,15 @@ export default function App() {
         setConfirmRemoveId={setConfirmRemoveId}
         collapsed={railVisible}
         onToggleCollapsed={toggleSidebar}
+        folder={linkedFolder.folder}
+        onLinkFolder={() => void linkedFolder.linkFolder()}
+        onReconnectFolder={() => void linkedFolder.reconnectFolder()}
+        onRefreshFolder={() => void linkedFolder.refreshFolder()}
+        onUnlinkFolder={() => void linkedFolder.unlinkFolder()}
+        onImportFolderOnce={(fileList) =>
+          void linkedFolder.importFolderOnce(fileList)
+        }
+        onResetAll={() => void resetAll()}
       />
 
       <main className="main">

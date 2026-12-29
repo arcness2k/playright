@@ -1,5 +1,5 @@
 /**
- * Setlist do dia: as músicas do culto, na ordem de tocar. É só uma
+ * Setlist do dia: as músicas da apresentação, na ordem de tocar. É só uma
  * lista de ids — a música continua morando na biblioteca, com tom,
  * capo e exibição lembrados. Apagar a música tira o id daqui; limpar
  * o setlist não apaga música nenhuma.
@@ -56,10 +56,10 @@ export function moveInSetlist(
 
 /**
  * Próxima ou anterior na ordem de tocar. Para nas pontas: depois da
- * última não volta para a primeira sem avisar, no meio do culto.
+ * última não volta para a primeira sem avisar, no meio da apresentação.
  * Se a música aberta não está no setlist, o gesto leva para a ponta
- * correspondente (próxima = primeira, anterior = última), para ele
- * entrar no setlist sem caçar o mouse.
+ * correspondente (próxima = primeira, anterior = última), para entrar
+ * no setlist sem caçar o mouse.
  */
 export function neighborInSetlist(
   setlist: Setlist,
@@ -139,5 +139,14 @@ export function saveSetlist(setlist: Setlist): void {
     localStorage.setItem(SETLIST_KEY, JSON.stringify(setlist));
   } catch {
     // Sem persistência, o setlist vale só para esta sessão.
+  }
+}
+
+/** Recomeçar do zero: apaga o setlist guardado. */
+export function clearSetlistStorage(): void {
+  try {
+    localStorage.removeItem(SETLIST_KEY);
+  } catch {
+    // Sem armazenamento, o estado em memória já foi limpo por quem chama.
   }
 }

@@ -1,6 +1,17 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { clampTone } from "../lib/chords";
 import {
+  reconcileFolder,
+  unlinkFolderSongs,
+  type FolderScan,
+} from "../lib/folder";
+import {
+  clearFolderStorage,
+  loadIgnoredPaths,
+  saveIgnoredPaths,
+} from "../lib/folderStorage";
+import {
+  clearSetlistStorage,
   loadSetlist,
   moveInSetlist,
   neighborInSetlist,
@@ -10,6 +21,8 @@ import {
   type Setlist,
 } from "../lib/setlist";
 import {
+  clearLibraryStorage,
+  DEFAULT_SETTINGS,
   findExistingSong,
   loadLastSongId,
   loadSettings,
@@ -43,6 +56,8 @@ export function useLibrary() {
       : null;
   });
   const [notice, setNotice] = useState<string | null>(null);
+  // Caminhos da pasta apagados da biblioteca de propósito.
+  const ignoredPathsRef = useRef<Set<string>>(loadIgnoredPaths());
 
   const current = songs.find((song) => song.id === currentId) ?? null;
 
@@ -90,13 +105,45 @@ export function useLibrary() {
 
   const removeSong = useCallback(
     (id: string) => {
+      // Apagar música da pasta é decisão de quem usa: a próxima leitura não
+      // ressuscita o arquivo. Desvincular a pasta limpa essa lista.
+      const song = songs.find((item) => item.id === id);
+      if (song?.folderPath) {
+        ignoredPathsRef.current.add(song.folderPath);
+        saveIgnoredPaths(ignoredPathsRef.current);
+      }
       setSongs((previous) => previous.filter((item) => item.id !== id));
       // Música apagada sai do setlist junto, sem deixar buraco.
       setSetlist((previous) => removeFromSetlist(previous, id));
       if (currentId === id) setCurrentId(null);
     },
-    [currentId],
+    [currentId, songs],
   );
+
+  /**
+   * Aplica uma leitura da pasta vinculada à biblioteca. Resumo só
+   * quando algo mudou; leitura sem mudança é silêncio. Devolve a
+   * mensagem para quem chamou decidir o aviso de primeira vez.
+   */
+  const applyFolderScan = useCallback(
+    (scan: FolderScan, options: { resetSource?: boolean } = {}) => {
+      const result = reconcileFolder(songs, scan, {
+        ignoredPaths: ignoredPathsRef.current,
+        resetSource: options.resetSource,
+      });
+      if (result.songs !== songs) setSongs(result.songs);
+      if (result.message) setNotice(result.message);
+      return result.message;
+    },
+    [songs],
+  );
+
+  /** Desvincular não apaga música: elas voltam a ser manuais. */
+  const unlinkFolder = useCallback(() => {
+    ignoredPathsRef.current = new Set();
+    saveIgnoredPaths(ignoredPathsRef.current);
+    setSongs((previous) => unlinkFolderSongs(previous));
+  }, []);
 
   const changeTone = useCallback(
     (delta: number) => {
@@ -138,7 +185,26 @@ export function useLibrary() {
     [setlist, currentId],
   );
 
+  /**
+   * Recomeçar do zero, como outra pessoa abrindo pela primeira vez:
+   * biblioteca, setlist, tema e caminhos ignorados somem. A pasta
+   * vinculada é esquecida por quem chama (useLinkedFolder), e os
+   * arquivos .txt dela nunca são tocados.
+   */
+  const resetLibrary = useCallback(() => {
+    ignoredPathsRef.current = new Set();
+    clearLibraryStorage();
+    clearSetlistStorage();
+    clearFolderStorage();
+    setSongs([]);
+    setSetlist([]);
+    setSettings({ ...DEFAULT_SETTINGS });
+    setCurrentId(null);
+    setNotice(null);
+  }, []);
+
   return {
+    resetLibrary,
     songs,
     settings,
     setSettings,
@@ -152,6 +218,8 @@ export function useLibrary() {
     updateCurrentDisplay,
     openText,
     removeSong,
+    applyFolderScan,
+    unlinkFolder,
     changeTone,
     changeCapo,
     toggleSetlist,

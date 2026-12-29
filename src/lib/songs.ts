@@ -26,6 +26,15 @@ export interface Song {
   capo: number;
   /** Fonte, espaçamento e caber-na-tela lembrados para esta música. */
   display: SongDisplay;
+  /**
+   * Caminho relativo dentro da pasta vinculada ("repertorio/musica.txt"),
+   * quando a música veio dela. É a identidade dela na pasta: arquivo
+   * editado atualiza esta música, não cria outra. Nulo = manual.
+   * Nunca é caminho absoluto — o app nem sabe onde a pasta mora.
+   */
+  folderPath: string | null;
+  /** Veio da pasta, mas o arquivo não estava na última leitura. */
+  folderMissing: boolean;
   updatedAt: number;
 }
 
@@ -34,7 +43,7 @@ export type ThemeName = "escuro" | "alto-contraste" | "claro" | "azul-classico";
 /**
  * O que continua global é só o tema: ele é do ambiente (luz do lugar,
  * contraste do projetor), não da música. Trocar de música no meio do
- * culto não pode trocar a cara da tela.
+ * apresentação não pode trocar a cara da tela.
  */
 export interface Settings {
   theme: ThemeName;
@@ -89,7 +98,7 @@ export function sanitizeDisplay(
 /**
  * `inheritedDisplay` é a migração: música salva antes da configuração
  * por música não tem `display`, então herda a configuração global que
- * valia para todas — ponto de partida, sem mudar nada na tela dele.
+ * valia para todas — ponto de partida, sem mudar nada na tela.
  */
 export function sanitizeSongs(
   value: unknown,
@@ -97,10 +106,19 @@ export function sanitizeSongs(
 ): Song[] {
   if (!Array.isArray(value)) return [];
   const songs: Song[] = [];
+  const claimedPaths = new Set<string>();
   for (const item of value) {
     if (typeof item !== "object" || item === null) continue;
     const record = item as Record<string, unknown>;
     if (typeof record.text !== "string" || !record.text.trim()) continue;
+    // Dois registros disputando o mesmo arquivo: o primeiro fica com
+    // ele, o outro volta a ser manual em vez de roubar a atualização.
+    let folderPath =
+      typeof record.folderPath === "string" && record.folderPath
+        ? record.folderPath
+        : null;
+    if (folderPath && claimedPaths.has(folderPath)) folderPath = null;
+    if (folderPath) claimedPaths.add(folderPath);
     songs.push({
       id:
         typeof record.id === "string" && record.id
@@ -121,6 +139,8 @@ export function sanitizeSongs(
           ? clamp(Math.round(record.capo), 0, 11)
           : 0,
       display: sanitizeDisplay(record.display, inheritedDisplay),
+      folderPath,
+      folderMissing: folderPath !== null && record.folderMissing === true,
       updatedAt: typeof record.updatedAt === "number" ? record.updatedAt : 0,
     });
   }
@@ -235,10 +255,13 @@ export function saveLastSongId(id: string | null): void {
  * tom e o capo lembrados. Compara o texto normalizado (espaços das
  * bordas e quebras de linha do Windows não contam como diferença).
  */
+export function normalizeSongText(text: string): string {
+  return text.replace(/\r\n/g, "\n").trim();
+}
+
 export function findExistingSong(songs: Song[], text: string): Song | null {
-  const normalize = (value: string) => value.replace(/\r\n/g, "\n").trim();
-  const target = normalize(text);
-  return songs.find((song) => normalize(song.text) === target) ?? null;
+  const target = normalizeSongText(text);
+  return songs.find((song) => normalizeSongText(song.text) === target) ?? null;
 }
 
 export function saveSettings(settings: Settings): void {
@@ -279,6 +302,8 @@ export function newSong(text: string, fallbackTitle: string): Song {
     capo: 0,
     // Música nova nasce no padrão (caber na tela); o ajuste fino é dela.
     display: { ...DEFAULT_DISPLAY },
+    folderPath: null,
+    folderMissing: false,
     updatedAt: Date.now(),
   };
 }
@@ -309,3 +334,14 @@ G              D
 C        D     G
   Até o sol nascer
 `;
+
+/** Recomeçar do zero: apaga biblioteca, tema e última música guardados. */
+export function clearLibraryStorage(): void {
+  try {
+    localStorage.removeItem(SONGS_KEY);
+    localStorage.removeItem(SETTINGS_KEY);
+    localStorage.removeItem(LAST_SONG_KEY);
+  } catch {
+    // Sem armazenamento, o estado em memória já foi limpo por quem chama.
+  }
+}

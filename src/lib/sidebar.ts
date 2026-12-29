@@ -33,3 +33,12 @@ export function saveSidebarCollapsed(collapsed: boolean): void {
     // Sem persistência, a escolha vale só para esta sessão.
   }
 }
+
+/** Recomeçar do zero: lateral volta expandida, como na instalação. */
+export function clearSidebarCollapsed(): void {
+  try {
+    localStorage.removeItem(SIDEBAR_KEY);
+  } catch {
+    // Sem armazenamento, o estado em memória já foi limpo por quem chama.
+  }
+}

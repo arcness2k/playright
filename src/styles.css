@@ -229,6 +229,35 @@ button.link {
   border-color: transparent;
 }
 
+.add-menu-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--font-small);
+  line-height: 1.5;
+}
+
+/* Pasta vinculada: estado em linguagem humana, ações discretas. */
+.folder-status {
+  color: var(--muted);
+  font-size: var(--font-small);
+  line-height: 1.5;
+}
+
+.folder-status p {
+  margin: 0;
+}
+
+.folder-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+.folder-actions button {
+  min-height: 44px;
+}
+
 /* Trilho fino: números do setlist, alvo generoso mesmo sendo fino. */
 .sidebar.rail {
   padding: var(--space-2) 0;
@@ -688,4 +717,77 @@ button.link {
   .tone-indicator {
     animation: none;
   }
+}
+
+/* Primeira abertura: uma pergunta só, ação primária evidente. */
+.first-run {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: var(--space-5);
+  background: var(--bg);
+}
+
+.first-run-box {
+  max-width: 36rem;
+  line-height: 1.55;
+}
+
+.first-run-box h1 {
+  margin: 0;
+  font-size: 2.2rem;
+  letter-spacing: 0.02em;
+}
+
+.first-run-lead {
+  margin: var(--space-2) 0 var(--space-4);
+  font-size: var(--font-key);
+  color: var(--text);
+}
+
+.first-run-box p {
+  color: var(--muted);
+}
+
+.first-run-message {
+  color: var(--text);
+  border-left: 3px solid var(--accent);
+  padding-left: var(--space-3);
+}
+
+.first-run-actions {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  margin: var(--space-5) 0 var(--space-3);
+}
+
+.first-run-actions button {
+  min-height: 44px;
+  padding: var(--space-2) var(--space-5);
+}
+
+.first-run-note {
+  font-size: var(--font-small);
+}
+
+/* Recomeçar do zero: discreto no rodapé, confirmação nomeia o estrago. */
+.reset-all {
+  color: var(--muted);
+  font-size: var(--font-small);
+  line-height: 1.5;
+}
+
+.reset-all p {
+  margin: 0 0 var(--space-2);
+}
+
+.reset-all-actions {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.reset-all-actions button {
+  min-height: 44px;
 }

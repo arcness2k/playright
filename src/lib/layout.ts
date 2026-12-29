@@ -1,7 +1,7 @@
 import { isChordLine, isSectionLine } from "./chords";
 
 /**
- * Modelo de leitura do PlayRight (decisão de Vini, 2026-12-29):
+ * Modelo de leitura do PlayRight:
  * o padrão é a música inteira numa tela só, sem rolar — o sistema
  * escolhe colunas e fonte pela quantidade de texto, ninguém seleciona
  * coluna. Se a fonte manual não couber, a música pagina em telas
@@ -122,7 +122,7 @@ function columnsForFont(
 
 /**
  * O texto corrido flui enchendo a altura da coluna antes de abrir a
- * próxima, tela a tela (correção de Vini, 2026-12-29): nada de
+ * próxima, tela a tela: nada de
  * equilibrar o resto pelas colunas da tela anterior — se sobraram
  * cinco linhas na última tela, é uma coluna só; se sobrou uma coluna
  * e meia, são duas, com a primeira cheia. O número de colunas de cada

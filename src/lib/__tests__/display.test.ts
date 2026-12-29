@@ -64,6 +64,8 @@ describe("biblioteca saneada e sem cópia", () => {
     tone: 2,
     capo: 2,
     display: { fontSize: 15, lineSpacing: 1.2, autoFit: false },
+    folderPath: null,
+    folderMissing: false,
     updatedAt: 1,
   };
 
@@ -132,7 +134,7 @@ describe("biblioteca saneada e sem cópia", () => {
     });
     // A outra volta intacta, mesma referência: nada vazou.
     expect(prepared[1]).toBe(other);
-    // Voltar à primeira restaura exatamente como ele deixou.
+    // Voltar à primeira restaura exatamente como foi deixada.
     const back = updateSong(prepared, "2", { tone: -1 });
     expect(back[0].display.fontSize).toBe(24);
     expect(back[0].tone).toBe(3);

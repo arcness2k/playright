@@ -96,7 +96,7 @@ describe("manual pagina em telas, sem rolar", () => {
 
 describe("texto flui enchendo a coluna, sem espalhar o resto", () => {
   // Palco de teste, fonte manual 15px: cabem 32 linhas por coluna e a
-  // largura comporta 4 colunas — o caso dos prints de Vini.
+  // largura comporta 4 colunas — música grande em fonte manual.
   function plainLines(count: number): string[] {
     return Array.from({ length: count }, (_, index) => `linha ${index + 1}`);
   }

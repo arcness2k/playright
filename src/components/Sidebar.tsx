@@ -1,4 +1,5 @@
 import {
+  useRef,
   useState,
   type ChangeEvent,
   type Dispatch,
@@ -7,6 +8,7 @@ import {
 } from "react";
 import { declaredKey } from "../lib/chords";
 import { setlistRailItems } from "../lib/setlist";
+import type { LinkedFolderState } from "../hooks/useLinkedFolder";
 import { guessTitleArtist, type Song } from "../lib/songs";
 
 /** Meta da biblioteca em linguagem de músico, não código T:/C:. */
@@ -18,6 +20,7 @@ function songMeta(song: Song): string {
   else if (song.tone !== 0)
     parts.push(`${song.tone > 0 ? "+" : ""}${song.tone} semitons`);
   if (song.capo > 0) parts.push(`capo ${song.capo}`);
+  if (song.folderMissing) parts.push("fora da pasta");
   return parts.join(" · ");
 }
 
@@ -52,6 +55,15 @@ interface SidebarProps {
   collapsed: boolean;
   /** Recolher/expandir (no palco, expandir sai do palco). Ctrl+B. */
   onToggleCollapsed: () => void;
+  /** Pasta de cifras vinculada: estado e gestos (preparação, não palco). */
+  folder: LinkedFolderState;
+  onLinkFolder: () => void;
+  onReconnectFolder: () => void;
+  onRefreshFolder: () => void;
+  onUnlinkFolder: () => void;
+  onImportFolderOnce: (fileList: FileList) => void;
+  /** Recomeçar do zero: apaga tudo e volta à primeira abertura. */
+  onResetAll: () => void;
 }
 
 export function Sidebar({
@@ -80,11 +92,23 @@ export function Sidebar({
   setConfirmRemoveId,
   collapsed,
   onToggleCollapsed,
+  folder,
+  onLinkFolder,
+  onReconnectFolder,
+  onRefreshFolder,
+  onUnlinkFolder,
+  onImportFolderOnce,
+  onResetAll,
 }: SidebarProps) {
   // Menu de adicionar é estado da lateral; como ela nunca desmonta
   // (recolher é só trocar a forma), nada se perde ao recolher/expandir
   // nem ao entrar e sair do palco.
   const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const folderInputRef = useRef<HTMLInputElement>(null);
+  const folderSongCount = songs.filter(
+    (song) => song.folderPath && !song.folderMissing,
+  ).length;
   const visibleSongs = songs.filter((song) =>
     `${song.artist} ${song.title}`.toLowerCase().includes(search.toLowerCase()),
   );
@@ -208,9 +232,83 @@ export function Sidebar({
             >
               Colar texto da cifra
             </button>
+            {folder.status === "unsupported" ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddMenuOpen(false);
+                    folderInputRef.current?.click();
+                  }}
+                >
+                  Importar pasta de cifras
+                </button>
+                <p className="add-menu-note">
+                  Neste navegador a pasta entra uma vez. Vínculo contínuo, que
+                  acompanha a pasta sozinho, pede Chrome ou Edge.
+                </p>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setAddMenuOpen(false);
+                  onLinkFolder();
+                }}
+              >
+                {folder.name
+                  ? "Trocar a pasta vinculada"
+                  : "Vincular pasta de cifras"}
+              </button>
+            )}
           </div>
         )}
       </div>
+      <input
+        ref={folderInputRef}
+        type="file"
+        // @ts-expect-error webkitdirectory não está nos tipos do React
+        webkitdirectory=""
+        multiple
+        hidden
+        onChange={(event) => {
+          if (event.target.files?.length)
+            onImportFolderOnce(event.target.files);
+          event.target.value = "";
+        }}
+      />
+      {folder.name && folder.status !== "unsupported" && (
+        <section className="folder-status" aria-label="Pasta vinculada">
+          <p>
+            {folder.status === "needs-permission"
+              ? `Pasta “${folder.name}” aguardando permissão de leitura.`
+              : folder.status === "error"
+                ? `Não consegui ler a pasta “${folder.name}”. Ela pode ter sido movida ou apagada; a biblioteca continua como estava.`
+                : folder.status === "reading"
+                  ? `Lendo a pasta “${folder.name}”…`
+                  : `Pasta “${folder.name}” vinculada · ${folderSongCount} ${folderSongCount === 1 ? "cifra" : "cifras"}${folder.lastReadAt ? ` · lida às ${new Date(folder.lastReadAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}` : ""}${folder.skipped > 0 ? ` · ${folder.skipped} ${folder.skipped === 1 ? "ignorada" : "ignoradas"}` : ""}. Salve um .txt nela e volte aqui: entra sozinho.`}
+          </p>
+          <div className="folder-actions">
+            {folder.status === "needs-permission" ||
+            folder.status === "error" ? (
+              <button type="button" onClick={onReconnectFolder}>
+                Reconectar pasta
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={folder.status === "reading"}
+                onClick={onRefreshFolder}
+              >
+                Atualizar agora
+              </button>
+            )}
+            <button type="button" className="link" onClick={onUnlinkFolder}>
+              Desvincular
+            </button>
+          </div>
+        </section>
+      )}
       <input
         ref={fileInputRef}
         type="file"
@@ -257,8 +355,8 @@ export function Sidebar({
         </div>
         {setlistSongs.length === 0 ? (
           <p className="setlist-empty">
-            Marque com ☆ as músicas do culto, na ordem de tocar. Cada uma guarda
-            tom, capo e fonte do seu jeito.
+            Marque com ☆ as músicas que você vai tocar, na ordem. Cada uma
+            guarda tom, capo e fonte do seu jeito.
           </p>
         ) : (
           <ol className="setlist-list">
@@ -392,6 +490,47 @@ export function Sidebar({
           </li>
         )}
       </ul>
+      {/* Recomeçar do zero é preparação rara e destrutiva: discreto no
+          rodapé, com confirmação nomeando o que some. */}
+      <div className="reset-all">
+        {confirmReset ? (
+          <>
+            <p>
+              Apagar tudo e recomeçar do zero? Some a biblioteca ({songs.length}{" "}
+              {songs.length === 1 ? "cifra" : "cifras"}
+              {setlistSongs.length > 0
+                ? `, com o setlist de ${setlistSongs.length}`
+                : ""}
+              ){folder.name ? `, o vínculo com a pasta “${folder.name}”` : ""} e
+              suas preferências de tema e lateral. Os arquivos .txt da pasta não
+              são apagados. Depois disso, o PlayRight abre como na primeira vez.
+            </p>
+            <div className="reset-all-actions">
+              <button
+                type="button"
+                className="danger"
+                onClick={() => {
+                  setConfirmReset(false);
+                  onResetAll();
+                }}
+              >
+                Apagar tudo e recomeçar
+              </button>
+              <button type="button" onClick={() => setConfirmReset(false)}>
+                Manter como está
+              </button>
+            </div>
+          </>
+        ) : (
+          <button
+            type="button"
+            className="link"
+            onClick={() => setConfirmReset(true)}
+          >
+            Recomeçar do zero…
+          </button>
+        )}
+      </div>
       <p className="shortcuts">
         Ctrl+K/J tom · Alt+K/J capo · Ctrl+O abrir · Ctrl+Alt+O reabrir · Ctrl+G
         Google · Ctrl+P YouTube · Espaço próxima tela · Shift+Espaço volta ·

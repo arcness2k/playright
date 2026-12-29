@@ -9,6 +9,23 @@ cheia com acordes destacados e transpunha o tom pelo teclado. O PlayRight
 mantém essa ideia e os mesmos atalhos, adicionando temas com fundo escuro e
 alto contraste, biblioteca de músicas salvas e controles visíveis.
 
+## Distribuição: instalador cru
+
+O PlayRight é feito para ser repassado a outras pessoas, e o
+instalador vem cru: nenhum dado de quem criou vai embutido — nenhuma
+música, setlist, pasta, tema ou preferência. Na primeira abertura, o
+app pede a pasta de cifras da pessoa (com saída honesta para começar
+sem pasta e abrir ou colar uma cifra de cada vez); escolhida a pasta,
+cai direto na biblioteca povoada, sem tour. Pasta sem nenhum `.txt`
+é dita como está, com opção de escolher outra. Quem já usa nunca vê
+essa tela, e quem pulou a pasta não é perseguido a cada abertura.
+Tudo o que a pessoa configura fica na máquina dela. Para testar como
+outra pessoa, "Recomeçar do zero…" no rodapé da biblioteca apaga
+biblioteca, setlist, vínculo com a pasta e preferências — os
+arquivos `.txt` da pasta não são tocados — e volta à primeira
+abertura. Padrões de fábrica: tema escuro, caber na tela ligado,
+lateral expandida.
+
 ## O que faz
 
 - Abre arquivo `.txt` de cifra ou texto colado; biblioteca salva no
@@ -28,13 +45,36 @@ alto contraste, biblioteca de músicas salvas e controles visíveis.
   (abrir `.txt` ou colar texto) mora recolhido no menu "Adicionar
   cifra", porque é tarefa de preparação; a cifra de exemplo só
   aparece com a biblioteca vazia.
-- Setlist do dia: marque com ☆ as músicas do culto, na ordem de tocar,
-  reordene com ↑/↓, tire com × e limpe para o próximo culto — limpar não
+- Primeira abertura guiada e curta, como descrito acima; depois dela,
+  o convite para vincular a pasta mora no estado vazio e no menu
+  "Adicionar cifra", sem perseguir ninguém.
+- Pasta de cifras vinculada (Chrome/Edge): em "Adicionar cifra" →
+  "Vincular pasta de cifras", escolha a pasta uma vez e ela alimenta a
+  biblioteca sozinha — salve um `.txt` nela (subpastas entram) e, ao
+  voltar para a aba, a música já está lá. Arquivo editado atualiza a
+  música no lugar, guardando tom, capo, fonte e posição no setlist;
+  renomear o arquivo reaproveita a mesma música; apagar o arquivo não
+  apaga a música, ela fica marcada "fora da pasta"; apagar da
+  biblioteca não ressuscita na leitura seguinte. O app só lê a pasta,
+  nunca escreve nela. Limites do navegador, sem disfarce: não há vigia
+  de pasta, então a releitura acontece ao abrir, ao voltar o foco e no
+  botão "Atualizar agora"; ao reabrir o navegador a permissão pode
+  pedir um clique em "Reconectar pasta". Firefox/Safari não têm
+  vínculo contínuo: neles, "Importar pasta de cifras" importa de uma
+  vez, com a mesma reconciliação (importar de novo atualiza, não
+  duplica). O acesso à pasta mora atrás de uma interface própria
+  (`src/lib/folderSource.ts`), com o navegador como adaptador
+  (`src/lib/folderAccess.ts`): quando o PlayRight virar um `.exe`
+  instalável rodando direto na máquina, troca-se só o adaptador por
+  leitura nativa com vigia de verdade — reconciliação, biblioteca e
+  setlist sobrevivem intactos.
+- Setlist do dia: marque com ☆ as músicas da apresentação, na ordem de tocar,
+  reordene com ↑/↓, tire com × e limpe para a próxima apresentação — limpar não
   apaga música da biblioteca, e apagar uma música tira ela do setlist. O
   setlist fica salvo ao fechar e reabrir. Tocando, `PageDown`/`PageUp`
   trocam de música já na configuração lembrada de cada uma, com indicador
   no canto ("Setlist 2 de 4 · próxima: …"). Espaço só vira tela, nunca
-  troca de música: avançar sem querer no meio do culto não acontece.
+  troca de música: avançar sem querer no meio da apresentação não acontece.
 - Caber na tela é o padrão: a música inteira numa tela só, sem rolar,
   com colunas e fonte escolhidas pelo sistema a partir da quantidade de
   texto — ninguém seleciona coluna. O texto flui enchendo a altura da
